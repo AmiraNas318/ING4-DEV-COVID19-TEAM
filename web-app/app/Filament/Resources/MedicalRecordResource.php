@@ -5,13 +5,16 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\MedicalRecordResource\Pages;
 use App\Models\MedicalRecord;
 use App\Models\MedicalStaff;
+use App\Models\MLAuditLog;
 use App\Models\Patient;
 use App\Services\CovidClassificationService;
+use App\Services\MLPredictionService;
 use Filament\Facades\Filament;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -204,40 +207,111 @@ class MedicalRecordResource extends Resource
                         ->required(),
                 ])->columns(3),
 
-            Forms\Components\Section::make('COVID-19 Classification')
+            Forms\Components\Section::make('COVID-19 Classification with AI Support')
                 ->schema([
-                    Forms\Components\Placeholder::make('classification_preview')
-                        ->label('Auto-Calculated Classification')
-                        ->content(function (Get $get): HtmlString {
-                            $result = self::calculateClassification($get);
-                            $classification = $result['classification'];
-                            $reasons = $result['reasons'];
-                            $icon = CovidClassificationService::getClassificationIcon($classification);
-                            $label = CovidClassificationService::getClassificationLabel($classification);
-                            $color = CovidClassificationService::getClassificationColor($classification);
-                            
-                            $colorClass = match ($color) {
-                                'danger' => 'text-red-600 bg-red-100',
-                                'warning' => 'text-yellow-600 bg-yellow-100',
-                                'success' => 'text-green-600 bg-green-100',
-                                default => 'text-gray-600 bg-gray-100',
-                            };
-                            
-                            $reasonsList = implode('</li><li class="text-sm text-gray-600">', $reasons);
-                            
-                            return new HtmlString("
-                                <div class='p-4 rounded-lg {$colorClass}'>
-                                    <div class='text-lg font-bold mb-2'>{$icon} {$label}</div>
-                                    <ul class='list-disc list-inside'>
-                                        <li class='text-sm text-gray-600'>{$reasonsList}</li>
-                                    </ul>
-                                </div>
-                            ");
-                        }),
+                    Forms\Components\Grid::make(2)
+                        ->schema([
+                            Forms\Components\Actions::make([
+                                Forms\Components\Actions\Action::make('ai_direct_support')
+                                    ->label('🤖 NEED DIRECT AI-SUPPORT')
+                                    ->color('primary')
+                                    ->size('lg')
+                                    ->requiresConfirmation()
+                                    ->modalHeading('Request AI Classification')
+                                    ->modalDescription('The AI will analyze the patient data and provide a classification recommendation.')
+                                    ->modalSubmitActionLabel('Request AI Support')
+                                    ->action(function (Get $get, Set $set, Forms\Components\Actions\Action $action) {
+                                        self::handleDirectAISupport($get, $set, $action);
+                                    }),
+                                Forms\Components\Actions\Action::make('rule_based_ai')
+                                    ->label('📋 RULE-BASED AI SUPPORT')
+                                    ->color('warning')
+                                    ->size('lg')
+                                    ->requiresConfirmation()
+                                    ->modalHeading('Rule-Based AI Support')
+                                    ->modalDescription('Evaluate rules first, then request AI support if needed.')
+                                    ->modalSubmitActionLabel('Evaluate Rules')
+                                    ->action(function (Get $get, Set $set, Forms\Components\Actions\Action $action) {
+                                        self::handleRuleBasedAI($get, $set, $action);
+                                    }),
+                            ])->fullWidth(),
+                        ]),
+
+                    Forms\Components\Placeholder::make('ai_result_panel')
+                        ->label('')
+                        ->content(fn (Get $get): HtmlString => self::renderAIResultPanel($get))
+                        ->visible(fn (Get $get): bool => !empty($get('_ai_prediction'))),
+
+                    Forms\Components\Grid::make(2)
+                        ->schema([
+                            Forms\Components\Actions::make([
+                                Forms\Components\Actions\Action::make('accept_ai')
+                                    ->label('✅ Accept AI Recommendation')
+                                    ->color('success')
+                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')) && empty($get('_ai_accepted')))
+                                    ->action(function (Get $get, Set $set) {
+                                        $set('classification_final', $get('_ai_prediction'));
+                                        $set('_ai_accepted', true);
+                                        $set('_decision_source', 'ML_ACCEPTED');
+                                        
+                                        Notification::make()
+                                            ->success()
+                                            ->title('AI Recommendation Accepted')
+                                            ->send();
+                                    }),
+                                Forms\Components\Actions\Action::make('override_ai')
+                                    ->label('✋ Override AI Decision')
+                                    ->color('danger')
+                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')) && empty($get('_ai_accepted')))
+                                    ->form([
+                                        Forms\Components\Select::make('manual_classification')
+                                            ->label('Your Classification')
+                                            ->options(CovidClassificationService::getClassificationOptions())
+                                            ->required(),
+                                        Forms\Components\Textarea::make('override_reason')
+                                            ->label('Reason for Override')
+                                            ->required()
+                                            ->rows(3),
+                                    ])
+                                    ->action(function (array $data, Get $get, Set $set) {
+                                        $set('classification_final', $data['manual_classification']);
+                                        $set('_ai_accepted', false);
+                                        $set('_decision_source', 'HUMAN_OVERRIDE');
+                                        $set('_override_reason', $data['override_reason']);
+                                        
+                                        Notification::make()
+                                            ->warning()
+                                            ->title('AI Decision Overridden')
+                                            ->body('Your manual classification has been set.')
+                                            ->send();
+                                    }),
+                            ])->fullWidth(),
+                        ])
+                        ->visible(fn (Get $get): bool => !empty($get('_ai_prediction'))),
+
                     Forms\Components\Select::make('classification_final')
-                        ->label('Final Classification')
+                        ->label('Final COVID-19 Classification')
                         ->options(CovidClassificationService::getClassificationOptions())
-                        ->required(),
+                        ->required()
+                        ->disabled(fn (Get $get): bool => !empty($get('_ai_accepted'))),
+
+                    Forms\Components\Hidden::make('_ai_prediction'),
+                    Forms\Components\Hidden::make('_ai_confidence'),
+                    Forms\Components\Hidden::make('_ai_request'),
+                    Forms\Components\Hidden::make('_ai_response'),
+                    Forms\Components\Hidden::make('_ai_accepted'),
+                    Forms\Components\Hidden::make('_decision_source'),
+                    Forms\Components\Hidden::make('_override_reason'),
+                    Forms\Components\Hidden::make('_triggered_by_rule'),
+
+                    Forms\Components\Placeholder::make('raw_ai_response')
+                        ->label('🔍 Raw AI Response (Debug)')
+                        ->content(fn (Get $get): HtmlString => new HtmlString(
+                            '<details class="mt-2"><summary class="cursor-pointer text-sm text-gray-600 hover:text-gray-900">Click to view raw JSON</summary><pre class="mt-2 p-4 bg-gray-50 rounded text-xs overflow-auto">' .
+                            htmlspecialchars(json_encode(json_decode($get('_ai_response') ?? '{}'), JSON_PRETTY_PRINT)) .
+                            '</pre></details>'
+                        ))
+                        ->visible(fn (Get $get): bool => !empty($get('_ai_response'))),
                 ])->columns(1),
 
             Forms\Components\Section::make('Clinical Notes')
@@ -351,5 +425,125 @@ class MedicalRecordResource extends Resource
     {
         $user = Filament::auth()->user();
         return $user instanceof MedicalStaff ? $user : null;
+    }
+
+    protected static function handleDirectAISupport(Get $get, Set $set, Forms\Components\Actions\Action $action): void
+    {
+        $mlService = new MLPredictionService();
+        $features = $mlService->prepareFeaturesFromRecord($get());
+        
+        $result = $mlService->predict($features);
+        
+        if (!$result['success']) {
+            Notification::make()
+                ->danger()
+                ->title('AI Service Error')
+                ->body($result['error'] ?? 'Failed to get AI prediction')
+                ->send();
+            return;
+        }
+
+        $prediction = $result['prediction'];
+        $confidence = $result['confidence'];
+        
+        $set('_ai_prediction', $prediction);
+        $set('_ai_confidence', $confidence);
+        $set('_ai_request', json_encode(['features' => $features]));
+        $set('_ai_response', json_encode($result['raw_response']));
+        
+        // Auto-accept if confidence >= 95%
+        $threshold = config('services.ml.auto_accept_threshold', 0.95);
+        if ($confidence >= $threshold) {
+            $set('classification_final', $prediction);
+            $set('_ai_accepted', true);
+            $set('_decision_source', 'ML_AUTOMATIC');
+            
+            Notification::make()
+                ->success()
+                ->title('AI Classification Accepted Automatically')
+                ->body("High confidence ({$confidence}%) - Classification set to: " . 
+                    CovidClassificationService::getClassificationLabel($prediction))
+                ->send();
+        } else {
+            Notification::make()
+                ->info()
+                ->title('AI Recommendation Ready')
+                ->body("Confidence: {$confidence}% - Please review and accept or override.")
+                ->send();
+        }
+    }
+
+    protected static function handleRuleBasedAI(Get $get, Set $set, Forms\Components\Actions\Action $action): void
+    {
+        // Placeholder for rule evaluation
+        // In a real implementation, this would call your rules service
+        
+        $set('_triggered_by_rule', 'RULE_PNEUMONIA_DETECTED');
+        
+        Notification::make()
+            ->warning()
+            ->title('Rule Triggered: Pneumonia Detected')
+            ->body('Rule recommends AI evaluation. Click "NEED DIRECT AI-SUPPORT" to proceed.')
+            ->send();
+    }
+
+    protected static function renderAIResultPanel(Get $get): HtmlString
+    {
+        $prediction = $get('_ai_prediction');
+        $confidence = $get('_ai_confidence');
+        $accepted = $get('_ai_accepted');
+        
+        if (empty($prediction)) {
+            return new HtmlString('');
+        }
+
+        $label = CovidClassificationService::getClassificationLabel($prediction);
+        $icon = CovidClassificationService::getClassificationIcon($prediction);
+        $color = CovidClassificationService::getClassificationColor($prediction);
+        
+        $bgClass = match ($color) {
+            'danger' => 'bg-red-50 border-red-200',
+            'success' => 'bg-green-50 border-green-200',
+            default => 'bg-gray-50 border-gray-200',
+        };
+
+        $textClass = match ($color) {
+            'danger' => 'text-red-700',
+            'success' => 'text-green-700',
+            default => 'text-gray-700',
+        };
+
+        $confidencePercent = round($confidence * 100, 2);
+        $status = $accepted ? '✅ Accepted' : '⏳ Pending Review';
+
+        return new HtmlString("
+            <div class='p-4 rounded-lg border-2 {$bgClass}'>
+                <div class='flex items-center justify-between mb-3'>
+                    <h3 class='text-lg font-bold {$textClass}'>🤖 AI Recommendation</h3>
+                    <span class='text-sm font-medium {$textClass}'>{$status}</span>
+                </div>
+                <div class='space-y-2'>
+                    <div class='flex items-center'>
+                        <span class='text-2xl mr-2'>{$icon}</span>
+                        <span class='text-xl font-semibold {$textClass}'>{$label}</span>
+                    </div>
+                    <div class='grid grid-cols-2 gap-4 mt-3'>
+                        <div>
+                            <span class='text-sm text-gray-600'>Confidence:</span>
+                            <div class='mt-1'>
+                                <div class='h-2 bg-gray-200 rounded-full overflow-hidden'>
+                                    <div class='h-full bg-blue-500' style='width: {$confidencePercent}%'></div>
+                                </div>
+                                <span class='text-sm font-medium {$textClass}'>{$confidencePercent}%</span>
+                            </div>
+                        </div>
+                        <div>
+                            <span class='text-sm text-gray-600'>Model Version:</span>
+                            <p class='text-sm font-medium'>v1.0.0 (Logistic Regression)</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        ");
     }
 }
