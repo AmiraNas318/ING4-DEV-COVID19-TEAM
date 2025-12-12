@@ -10,7 +10,7 @@ class RuleEngineService
 
     public function __construct()
     {
-        $this->baseUrl = rtrim(config('services.ml.url', 'http://ml-service:5000'), '/');
+        $this->baseUrl = rtrim(config('services.ml.url', 'https://ml-service-775410532918.europe-west1.run.app'), '/');
     }
 
     public function evaluate(array $patientPayload): array

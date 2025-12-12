@@ -32,7 +32,7 @@ return [
     ],
 
     'ml' => [
-        'url' => env('ML_SERVICE_URL', 'http://localhost:5000'),
+        'url' => env('ML_SERVICE_URL', 'https://ml-service-775410532918.europe-west1.run.app'),
         'timeout' => env('ML_SERVICE_TIMEOUT', 30),
         'auto_accept_threshold' => env('ML_AUTO_ACCEPT_THRESHOLD', 0.95),
     ],
