@@ -33,7 +33,8 @@ class MedicalRecord extends Model
         'obesity',
         'renal_chronic',
         'tobacco',
-        'classification_final',
+        'contact_other_covid',
+        'clasiffcation_final',
         'icu',
         'clinical_notes',
     ];
@@ -61,7 +62,8 @@ class MedicalRecord extends Model
         'obesity' => 'integer',
         'renal_chronic' => 'integer',
         'tobacco' => 'integer',
-        'classification_final' => 'integer',
+        'contact_other_covid' => 'integer',
+        'clasiffcation_final' => 'integer',
         'icu' => 'integer',
         'clinical_notes' => 'string',
     ];
@@ -78,7 +80,7 @@ class MedicalRecord extends Model
     public function autoClassify(): void
     {
         $service = new CovidClassificationService();
-        $this->classification_final = $service->classifySimple($this->toArray());
+        $this->clasiffcation_final = $service->classifySimple($this->toArray());
     }
 
     public function getClassificationDetails(): array
@@ -89,7 +91,7 @@ class MedicalRecord extends Model
 
     public function isCovidPositive(): bool
     {
-        return $this->classification_final === CovidClassificationService::HAS_COVID;
+        return $this->clasiffcation_final === CovidClassificationService::HAS_COVID;
     }
 
     public function isAlive(): bool

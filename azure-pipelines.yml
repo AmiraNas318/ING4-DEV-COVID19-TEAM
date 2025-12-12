@@ -1,14 +1,85 @@
 trigger:
   - master
 
-pool:
-  vmImage: 'ubuntu-latest'
+resources:
+  - repo: self
 
-steps:
-  # 1. This script simply lists ALL files in the repository
-  # It helps us find where the 'ml-service' folder is hiding.
-  - script: |
-      echo "=== STRUCTURE OF THE REPO ==="
-      ls -R
-      echo "============================="
-    displayName: 'Debug: List all files'
+variables:
+  # 1. FIXED VARIABLES (Removed the hostname to prevent double-naming)
+  gcpProjectId: 'devops-project-481010' 
+  gcpRegion: 'europe-west1'
+  artifactRepo: 'project3-repo' 
+  # OLD (BAD): $(gcpRegion)-docker.pkg.dev/$(gcpProjectId)/$(artifactRepo)
+  # NEW (GOOD): Just the path
+  repoPath: '$(gcpProjectId)/$(artifactRepo)'
+
+stages:
+  - stage: BuildAndPush
+    displayName: Build and Push Images
+    jobs:
+      - job: Build
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+        # 1. Login
+        - task: Docker@2
+          displayName: Login to GCP Artifact Registry
+          inputs:
+            command: login
+            containerRegistry: 'GCP_Artifact_Registry'
+
+        # 2. Build & Push ML Service
+        - task: Docker@2
+          displayName: Build & Push ML Service
+          inputs:
+            command: buildAndPush
+            # Azure will automatically add "europe-west1-docker.pkg.dev/" before this!
+            repository: '$(repoPath)/ml-service' 
+            dockerfile: 'ml-service/Dockerfile'
+            tags: 'latest'
+
+        # 3. Build & Push Web App
+        - task: Docker@2
+          displayName: Build & Push Web App
+          inputs:
+            command: buildAndPush
+            repository: '$(repoPath)/web-app'
+            dockerfile: 'web-app/Dockerfile'
+            tags: 'latest'
+
+  - stage: Deploy
+    displayName: Deploy to Cloud Run
+    dependsOn: BuildAndPush
+    jobs:
+      - job: Deploy
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+        # 1. Authenticate
+        - script: |
+            echo $GCP_KEY_JSON > gcp-key.json
+            gcloud auth activate-service-account --key-file=gcp-key.json
+            gcloud config set project $(gcpProjectId)
+          env:
+            GCP_KEY_JSON: $(GCP_KEY_JSON_VARIABLE) 
+          displayName: 'Authenticate with Google Cloud'
+
+        # 2. Deploy ML Service
+        # Here we DO need the full URL, so we construct it manually
+        - script: |
+            gcloud run deploy ml-service \
+              --image $(gcpRegion)-docker.pkg.dev/$(repoPath)/ml-service:latest \
+              --region $(gcpRegion) \
+              --platform managed \
+              --allow-unauthenticated
+          displayName: 'Deploy ML Service'
+
+        # 3. Deploy Web App 
+        - script: |
+            gcloud run deploy web-app \
+              --image $(gcpRegion)-docker.pkg.dev/$(repoPath)/web-app:latest \
+              --region $(gcpRegion) \
+              --platform managed \
+              --allow-unauthenticated \
+              --set-env-vars ML_SERVICE_URL=https://ml-service-dummy-url.a.run.app 
+          displayName: 'Deploy Web App'

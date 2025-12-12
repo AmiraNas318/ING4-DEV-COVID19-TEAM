@@ -9,6 +9,7 @@ use App\Models\MLAuditLog;
 use App\Models\Patient;
 use App\Services\CovidClassificationService;
 use App\Services\MLPredictionService;
+use App\Services\RuleEngineService;
 use Filament\Facades\Filament;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -200,6 +201,11 @@ class MedicalRecordResource extends Resource
                         ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
                         ->default(2)
                         ->required(),
+                    Forms\Components\Select::make('contact_other_covid')
+                        ->label('Contact with Another COVID Case')
+                        ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
+                        ->default(2)
+                        ->required(),
                     Forms\Components\Select::make('other_disease')
                         ->label('Other Disease')
                         ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
@@ -250,7 +256,7 @@ class MedicalRecordResource extends Resource
                                     ->color('success')
                                     ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')) && empty($get('_ai_accepted')))
                                     ->action(function (Get $get, Set $set) {
-                                        $set('classification_final', $get('_ai_prediction'));
+                                        $set('clasiffcation_final', $get('_ai_prediction'));
                                         $set('_ai_accepted', true);
                                         $set('_decision_source', 'ML_ACCEPTED');
                                         
@@ -274,7 +280,7 @@ class MedicalRecordResource extends Resource
                                             ->rows(3),
                                     ])
                                     ->action(function (array $data, Get $get, Set $set) {
-                                        $set('classification_final', $data['manual_classification']);
+                                        $set('clasiffcation_final', $data['manual_classification']);
                                         $set('_ai_accepted', false);
                                         $set('_decision_source', 'HUMAN_OVERRIDE');
                                         $set('_override_reason', $data['override_reason']);
@@ -289,7 +295,7 @@ class MedicalRecordResource extends Resource
                         ])
                         ->visible(fn (Get $get): bool => !empty($get('_ai_prediction'))),
 
-                    Forms\Components\Select::make('classification_final')
+                    Forms\Components\Select::make('clasiffcation_final')
                         ->label('Final COVID-19 Classification')
                         ->options(CovidClassificationService::getClassificationOptions())
                         ->required()
@@ -303,6 +309,14 @@ class MedicalRecordResource extends Resource
                     Forms\Components\Hidden::make('_decision_source'),
                     Forms\Components\Hidden::make('_override_reason'),
                     Forms\Components\Hidden::make('_triggered_by_rule'),
+                    Forms\Components\Hidden::make('_rule_decision'),
+                    Forms\Components\Hidden::make('_rule_suggested_classification'),
+                    Forms\Components\Hidden::make('_rule_message'),
+
+                    Forms\Components\Placeholder::make('rule_result_panel')
+                        ->label('')
+                        ->content(fn (Get $get): HtmlString => self::renderRuleResultPanel($get))
+                        ->visible(fn (Get $get): bool => !empty($get('_triggered_by_rule'))),
 
                     Forms\Components\Placeholder::make('raw_ai_response')
                         ->label('🔍 Raw AI Response (Debug)')
@@ -341,7 +355,7 @@ class MedicalRecordResource extends Resource
                 Tables\Columns\TextColumn::make('visit_date')
                     ->dateTime()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('classification_final')
+                Tables\Columns\TextColumn::make('clasiffcation_final')
                     ->label('COVID Status')
                     ->formatStateUsing(fn (int $state): string => 
                         CovidClassificationService::getClassificationIcon($state) . ' ' . 
@@ -367,7 +381,7 @@ class MedicalRecordResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                Tables\Filters\SelectFilter::make('classification_final')
+                Tables\Filters\SelectFilter::make('clasiffcation_final')
                     ->label('COVID Status')
                     ->options(CovidClassificationService::getClassificationOptions()),
                 Tables\Filters\SelectFilter::make('patient_type')
@@ -454,7 +468,7 @@ class MedicalRecordResource extends Resource
         // Auto-accept if confidence >= 95%
         $threshold = config('services.ml.auto_accept_threshold', 0.95);
         if ($confidence >= $threshold) {
-            $set('classification_final', $prediction);
+            $set('clasiffcation_final', $prediction);
             $set('_ai_accepted', true);
             $set('_decision_source', 'ML_AUTOMATIC');
             
@@ -475,16 +489,60 @@ class MedicalRecordResource extends Resource
 
     protected static function handleRuleBasedAI(Get $get, Set $set, Forms\Components\Actions\Action $action): void
     {
-        // Placeholder for rule evaluation
-        // In a real implementation, this would call your rules service
-        
-        $set('_triggered_by_rule', 'RULE_PNEUMONIA_DETECTED');
-        
-        Notification::make()
-            ->warning()
-            ->title('Rule Triggered: Pneumonia Detected')
-            ->body('Rule recommends AI evaluation. Click "NEED DIRECT AI-SUPPORT" to proceed.')
-            ->send();
+        $payload = [
+            'pneumonia' => $get('pneumonia'),
+            'icu' => $get('icu'),
+            'intubed' => $get('intubed'),
+            'age' => $get('age'),
+            'patient_type' => $get('patient_type'),
+        ];
+
+        try {
+            $result = app(RuleEngineService::class)->evaluate($payload);
+
+            $ruleId = $result['rule_id'] ?? 'UNKNOWN_RULE';
+            $decision = $result['decision'] ?? 'REQUEST_AI';
+            $suggested = $result['suggested_classification'] ?? null;
+            $message = $result['message'] ?? 'Rule-based recommendation available.';
+
+            $set('_triggered_by_rule', $ruleId);
+            $set('_rule_decision', $decision);
+            $set('_rule_suggested_classification', $suggested);
+            $set('_rule_message', $message);
+
+            if ($decision === 'AUTO_CLASSIFY' && $suggested !== null) {
+                $set('clasiffcation_final', $suggested);
+                $set('_decision_source', 'RULE_ENGINE_AUTO');
+
+                Notification::make()
+                    ->success()
+                    ->title('Rule-Based Auto Classification Applied')
+                    ->body("Rule {$ruleId}: {$message}")
+                    ->send();
+                return;
+            }
+
+            if ($decision === 'NO_ACTION') {
+                Notification::make()
+                    ->info()
+                    ->title('No Rule Action Required')
+                    ->body("Rule {$ruleId}: {$message}")
+                    ->send();
+                return;
+            }
+
+            Notification::make()
+                ->warning()
+                ->title('Rule Recommends AI Evaluation')
+                ->body("Rule {$ruleId}: {$message} Click \"NEED DIRECT AI-SUPPORT\" to proceed.")
+                ->send();
+        } catch (\Throwable $e) {
+            Notification::make()
+                ->danger()
+                ->title('Rule Engine Unavailable')
+                ->body($e->getMessage())
+                ->send();
+        }
     }
 
     protected static function renderAIResultPanel(Get $get): HtmlString
@@ -542,6 +600,34 @@ class MedicalRecordResource extends Resource
                             <p class='text-sm font-medium'>v1.0.0 (Logistic Regression)</p>
                         </div>
                     </div>
+                </div>
+            </div>
+        ");
+    }
+
+    protected static function renderRuleResultPanel(Get $get): HtmlString
+    {
+        $ruleId = $get('_triggered_by_rule');
+        $decision = $get('_rule_decision');
+        $suggested = $get('_rule_suggested_classification');
+        $message = $get('_rule_message');
+
+        if (empty($ruleId)) {
+            return new HtmlString('');
+        }
+
+        $classificationLabel = $suggested === 1 ? 'Has COVID' : 'No COVID';
+
+        return new HtmlString("
+            <div class='p-4 rounded-lg border-2 bg-yellow-50 border-yellow-200 mt-2'>
+                <div class='flex items-center justify-between mb-2'>
+                    <h3 class='text-lg font-bold text-yellow-800'>📋 Rule-Based AI Support Result</h3>
+                    <span class='text-sm font-medium text-yellow-800'>Rule: {$ruleId}</span>
+                </div>
+                <div class='space-y-2 text-yellow-900'>
+                    <p><strong>Decision:</strong> {$decision}</p>
+                    <p><strong>Suggested Classification:</strong> {$classificationLabel}</p>
+                    <p><strong>Message:</strong> {$message}</p>
                 </div>
             </div>
         ");
