@@ -6,7 +6,7 @@ resources:
 
 variables:
   # CHANGE THESE TO MATCH YOUR GOOGLE CLOUD SETTINGS
-  gcpProjectId: 'YOUR-GOOGLE-PROJECT-ID-HERE' 
+  gcpProjectId: 'devops-project-481010' 
   gcpRegion: 'europe-west1'
   artifactRepo: 'project3-repo' 
   registryUrl: '$(gcpRegion)-docker.pkg.dev/$(gcpProjectId)/$(artifactRepo)'
