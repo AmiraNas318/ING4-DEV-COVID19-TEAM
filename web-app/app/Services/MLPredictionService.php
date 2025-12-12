@@ -11,7 +11,7 @@ class MLPredictionService
 
     public function __construct()
     {
-        $this->mlServiceUrl = config('services.ml.url', 'http://localhost:5000');
+        $this->mlServiceUrl = config('services.ml.url', 'https://ml-service-775410532918.europe-west1.run.app');
     }
 
     /**
