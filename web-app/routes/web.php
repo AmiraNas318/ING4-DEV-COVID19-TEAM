@@ -48,14 +48,19 @@ Route::middleware('web')->post('/logout', function (Request $request) {
 
 Route::get('/setup-project', function () {
     $dbPath = '/tmp/database.sqlite';
-    // 1. Create the empty file if missing
+    
+    // 1. Create DB file if missing
     if (!File::exists($dbPath)) {
         File::put($dbPath, '');
     }
-    // 2. Run migrations
+
+    // 2. Run Migrations
     Artisan::call('migrate:fresh --force');
     
-    return "Database created and Migrations run successfully!";
+    // 3. Run Seeds (Added as requested)
+    Artisan::call('db:seed --force');
+    
+    return "Database created, Migrated, and Seeded successfully!";
 });
 
 
