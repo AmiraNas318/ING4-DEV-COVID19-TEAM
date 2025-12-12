@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify
 import joblib
 import numpy as np
 import os
+from rules import evaluate_rules
 
 app = Flask(__name__)
 
@@ -37,8 +38,10 @@ def predict():
             return jsonify({'error': 'Missing features in request body'}), 400
         
         # Convert features to numpy array
-        features = np.array(data['features']).reshape(1, -1)
-        
+        try:
+            features = np.array(data['features'], dtype=float).reshape(1, -1)
+        except Exception as conv_err:
+            return jsonify({'error': f'Invalid feature values: {conv_err}'}), 400
         # Make prediction
         prediction = model.predict(features)
         prediction_proba = model.predict_proba(features)
@@ -51,6 +54,20 @@ def predict():
             }
         }), 200
         
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+@app.route('/rules/evaluate', methods=['POST'])
+def evaluate_rules_endpoint():
+    """Rule-based triage before AI"""
+    try:
+        data = request.get_json() or {}
+        patient = data.get('patient')
+        if not patient:
+            return jsonify({'error': 'Missing patient payload'}), 400
+
+        result = evaluate_rules(patient)
+        return jsonify(result), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 

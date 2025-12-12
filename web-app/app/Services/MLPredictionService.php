@@ -11,7 +11,7 @@ class MLPredictionService
 
     public function __construct()
     {
-        $this->mlServiceUrl = config('services.ml.url', 'http://localhost:5000');
+        $this->mlServiceUrl = config('services.ml.url', 'https://ml-service-775410532918.europe-west1.run.app');
     }
 
     /**
@@ -57,26 +57,34 @@ class MLPredictionService
      */
     public function prepareFeaturesFromRecord(array $recordData): array
     {
-        return [
-            $recordData['usmer'] ?? 2,
-            $recordData['medical_unit'] ?? 1,
-            $recordData['sex'] ?? 1,
-            $recordData['patient_type'] ?? 1,
-            $recordData['intubed'] ?? 97,
-            $recordData['pneumonia'] ?? 2,
-            $recordData['age'] ?? 0,
-            $recordData['pregnant'] ?? 97,
-            $recordData['diabetes'] ?? 2,
-            $recordData['copd'] ?? 2,
-            $recordData['asthma'] ?? 2,
-            $recordData['inmsupr'] ?? 2,
-            $recordData['hipertension'] ?? 2,
-            $recordData['other_disease'] ?? 2,
-            $recordData['cardiovascular'] ?? 2,
-            $recordData['obesity'] ?? 2,
-            $recordData['renal_chronic'] ?? 2,
-            $recordData['tobacco'] ?? 2,
-            $recordData['icu'] ?? 97,
+        $dateDiedFlag = 2;
+        if (!empty($recordData['date_died']) && $recordData['date_died'] !== '9999-99-99') {
+            $dateDiedFlag = 1;
+        }
+
+        $features = [
+            $recordData['usmer'] ?? 2,               // USMER
+            $recordData['medical_unit'] ?? 1,        // MEDICAL_UNIT
+            $recordData['sex'] ?? 1,                 // SEX
+            $recordData['patient_type'] ?? 1,        // PATIENT_TYPE
+            $dateDiedFlag,                           // DATE_DIED (flag)
+            $recordData['intubed'] ?? 97,            // INTUBED
+            $recordData['pneumonia'] ?? 2,           // PNEUMONIA
+            $recordData['age'] ?? 0,                 // AGE
+            $recordData['pregnant'] ?? 97,           // PREGNANT
+            $recordData['diabetes'] ?? 2,            // DIABETES
+            $recordData['copd'] ?? 2,                // COPD
+            $recordData['asthma'] ?? 2,              // ASTHMA
+            $recordData['inmsupr'] ?? 2,             // INMSUPR
+            $recordData['hipertension'] ?? 2,        // HIPERTENSION
+            $recordData['other_disease'] ?? 2,       // OTHER_DISEASE
+            $recordData['cardiovascular'] ?? 2,      // CARDIOVASCULAR
+            $recordData['obesity'] ?? 2,             // OBESITY
+            $recordData['renal_chronic'] ?? 2,       // RENAL_CHRONIC
+            $recordData['tobacco'] ?? 2,             // TOBACCO
+            $recordData['icu'] ?? 97,                // ICU
         ];
+
+        return array_map('intval', $features);
     }
 }
