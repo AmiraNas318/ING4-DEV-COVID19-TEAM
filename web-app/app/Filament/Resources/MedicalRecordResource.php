@@ -9,6 +9,7 @@ use App\Models\MLAuditLog;
 use App\Models\Patient;
 use App\Services\CovidClassificationService;
 use App\Services\MLPredictionService;
+use App\Services\RuleEngineService;
 use Filament\Facades\Filament;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -475,16 +476,57 @@ class MedicalRecordResource extends Resource
 
     protected static function handleRuleBasedAI(Get $get, Set $set, Forms\Components\Actions\Action $action): void
     {
-        // Placeholder for rule evaluation
-        // In a real implementation, this would call your rules service
-        
-        $set('_triggered_by_rule', 'RULE_PNEUMONIA_DETECTED');
-        
-        Notification::make()
-            ->warning()
-            ->title('Rule Triggered: Pneumonia Detected')
-            ->body('Rule recommends AI evaluation. Click "NEED DIRECT AI-SUPPORT" to proceed.')
-            ->send();
+        $payload = [
+            'pneumonia' => $get('pneumonia'),
+            'icu' => $get('icu'),
+            'intubed' => $get('intubed'),
+            'age' => $get('age'),
+            'patient_type' => $get('patient_type'),
+        ];
+
+        try {
+            $result = app(RuleEngineService::class)->evaluate($payload);
+
+            $ruleId = $result['rule_id'] ?? 'UNKNOWN_RULE';
+            $decision = $result['decision'] ?? 'REQUEST_AI';
+            $suggested = $result['suggested_classification'] ?? null;
+            $message = $result['message'] ?? 'Rule-based recommendation available.';
+
+            $set('_triggered_by_rule', $ruleId);
+
+            if ($decision === 'AUTO_CLASSIFY' && $suggested !== null) {
+                $set('classification_final', $suggested);
+                $set('_decision_source', 'RULE_ENGINE_AUTO');
+
+                Notification::make()
+                    ->success()
+                    ->title('Rule-Based Auto Classification Applied')
+                    ->body("Rule {$ruleId}: {$message}")
+                    ->send();
+                return;
+            }
+
+            if ($decision === 'NO_ACTION') {
+                Notification::make()
+                    ->info()
+                    ->title('No Rule Action Required')
+                    ->body("Rule {$ruleId}: {$message}")
+                    ->send();
+                return;
+            }
+
+            Notification::make()
+                ->warning()
+                ->title('Rule Recommends AI Evaluation')
+                ->body("Rule {$ruleId}: {$message} Click \"NEED DIRECT AI-SUPPORT\" to proceed.")
+                ->send();
+        } catch (\Throwable $e) {
+            Notification::make()
+                ->danger()
+                ->title('Rule Engine Unavailable')
+                ->body($e->getMessage())
+                ->send();
+        }
     }
 
     protected static function renderAIResultPanel(Get $get): HtmlString

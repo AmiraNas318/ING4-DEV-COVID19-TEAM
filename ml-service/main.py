@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify
 import joblib
 import numpy as np
 import os
+from rules import evaluate_rules
 
 app = Flask(__name__)
 
@@ -51,6 +52,20 @@ def predict():
             }
         }), 200
         
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+@app.route('/rules/evaluate', methods=['POST'])
+def evaluate_rules_endpoint():
+    """Rule-based triage before AI"""
+    try:
+        data = request.get_json() or {}
+        patient = data.get('patient')
+        if not patient:
+            return jsonify({'error': 'Missing patient payload'}), 400
+
+        result = evaluate_rules(patient)
+        return jsonify(result), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
