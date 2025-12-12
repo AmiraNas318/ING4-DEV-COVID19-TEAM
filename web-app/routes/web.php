@@ -6,6 +6,8 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\File;
 
 /*
 |--------------------------------------------------------------------------
@@ -41,3 +43,16 @@ Route::middleware('web')->post('/logout', function (Request $request) {
 
 	return redirect()->route('login');
 })->name('logout');
+
+
+Route::get('/setup-project', function () {
+    $dbPath = '/tmp/database.sqlite';
+    // 1. Create the empty file if missing
+    if (!File::exists($dbPath)) {
+        File::put($dbPath, '');
+    }
+    // 2. Run migrations
+    Artisan::call('migrate:fresh --force');
+    
+    return "Database created and Migrations run successfully!";
+});
