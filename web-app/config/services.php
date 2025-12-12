@@ -31,4 +31,10 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'ml' => [
+        'url' => env('ML_SERVICE_URL', 'http://localhost:5000'),
+        'timeout' => env('ML_SERVICE_TIMEOUT', 30),
+        'auto_accept_threshold' => env('ML_AUTO_ACCEPT_THRESHOLD', 0.95),
+    ],
+
 ];
