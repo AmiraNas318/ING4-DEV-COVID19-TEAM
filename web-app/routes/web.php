@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\DB;
-
+use App\Models\User; // <--- Import User Model
+use Illuminate\Support\Facades\Hash; // <--- Import Hash
 /*
 |--------------------------------------------------------------------------
 | Web Routes
@@ -46,21 +47,30 @@ Route::middleware('web')->post('/logout', function (Request $request) {
 })->name('logout');
 
 
+
+
 Route::get('/setup-project', function () {
+    // 1. Setup Database
     $dbPath = '/tmp/database.sqlite';
-    
-    // 1. Create DB file if missing
     if (!File::exists($dbPath)) {
         File::put($dbPath, '');
     }
 
-    // 2. Run Migrations
+    // 2. Clear Caches & Migrate
+    Artisan::call('optimize:clear');
     Artisan::call('migrate:fresh --force');
-    
-    // 3. Run Seeds (Added as requested)
     Artisan::call('db:seed --force');
+
+    // 3. AUTO-CREATE FILAMENT ADMIN USER
+    if (!User::where('email', 'admin@admin.com')->exists()) {
+        User::create([
+            'name' => 'admin',
+            'email' => 'admin@admin.com',
+            'password' => Hash::make('password'), // Or whatever password you want
+        ]);
+    }
     
-    return "Database created, Migrated, and Seeded successfully!";
+    return "Database Ready! Admin User (admin@admin.com) Created Successfully!";
 });
 
 
