@@ -201,6 +201,11 @@ class MedicalRecordResource extends Resource
                         ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
                         ->default(2)
                         ->required(),
+                    Forms\Components\Select::make('contact_other_covid')
+                        ->label('Contact with Another COVID Case')
+                        ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
+                        ->default(2)
+                        ->required(),
                     Forms\Components\Select::make('other_disease')
                         ->label('Other Disease')
                         ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
@@ -251,7 +256,7 @@ class MedicalRecordResource extends Resource
                                     ->color('success')
                                     ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')) && empty($get('_ai_accepted')))
                                     ->action(function (Get $get, Set $set) {
-                                        $set('classification_final', $get('_ai_prediction'));
+                                        $set('clasiffcation_final', $get('_ai_prediction'));
                                         $set('_ai_accepted', true);
                                         $set('_decision_source', 'ML_ACCEPTED');
                                         
@@ -275,7 +280,7 @@ class MedicalRecordResource extends Resource
                                             ->rows(3),
                                     ])
                                     ->action(function (array $data, Get $get, Set $set) {
-                                        $set('classification_final', $data['manual_classification']);
+                                        $set('clasiffcation_final', $data['manual_classification']);
                                         $set('_ai_accepted', false);
                                         $set('_decision_source', 'HUMAN_OVERRIDE');
                                         $set('_override_reason', $data['override_reason']);
@@ -290,7 +295,7 @@ class MedicalRecordResource extends Resource
                         ])
                         ->visible(fn (Get $get): bool => !empty($get('_ai_prediction'))),
 
-                    Forms\Components\Select::make('classification_final')
+                    Forms\Components\Select::make('clasiffcation_final')
                         ->label('Final COVID-19 Classification')
                         ->options(CovidClassificationService::getClassificationOptions())
                         ->required()
@@ -350,7 +355,7 @@ class MedicalRecordResource extends Resource
                 Tables\Columns\TextColumn::make('visit_date')
                     ->dateTime()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('classification_final')
+                Tables\Columns\TextColumn::make('clasiffcation_final')
                     ->label('COVID Status')
                     ->formatStateUsing(fn (int $state): string => 
                         CovidClassificationService::getClassificationIcon($state) . ' ' . 
@@ -376,7 +381,7 @@ class MedicalRecordResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                Tables\Filters\SelectFilter::make('classification_final')
+                Tables\Filters\SelectFilter::make('clasiffcation_final')
                     ->label('COVID Status')
                     ->options(CovidClassificationService::getClassificationOptions()),
                 Tables\Filters\SelectFilter::make('patient_type')
@@ -463,7 +468,7 @@ class MedicalRecordResource extends Resource
         // Auto-accept if confidence >= 95%
         $threshold = config('services.ml.auto_accept_threshold', 0.95);
         if ($confidence >= $threshold) {
-            $set('classification_final', $prediction);
+            $set('clasiffcation_final', $prediction);
             $set('_ai_accepted', true);
             $set('_decision_source', 'ML_AUTOMATIC');
             
@@ -506,7 +511,7 @@ class MedicalRecordResource extends Resource
             $set('_rule_message', $message);
 
             if ($decision === 'AUTO_CLASSIFY' && $suggested !== null) {
-                $set('classification_final', $suggested);
+                $set('clasiffcation_final', $suggested);
                 $set('_decision_source', 'RULE_ENGINE_AUTO');
 
                 Notification::make()

@@ -38,8 +38,10 @@ def predict():
             return jsonify({'error': 'Missing features in request body'}), 400
         
         # Convert features to numpy array
-        features = np.array(data['features']).reshape(1, -1)
-        
+        try:
+            features = np.array(data['features'], dtype=float).reshape(1, -1)
+        except Exception as conv_err:
+            return jsonify({'error': f'Invalid feature values: {conv_err}'}), 400
         # Make prediction
         prediction = model.predict(features)
         prediction_proba = model.predict_proba(features)
