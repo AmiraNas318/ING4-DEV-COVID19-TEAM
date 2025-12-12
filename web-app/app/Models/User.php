@@ -42,4 +42,11 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
     ];
+
+    public function canAccessPanel(Panel $panel): bool
+    {
+        // This forces the door open for everyone who is logged in.
+        // For a demo/school project, this is perfect.
+        return true; 
+    }
 }
