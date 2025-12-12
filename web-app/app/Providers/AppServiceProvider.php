@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Http\Responses\Auth\LogoutResponse;
 use Filament\Http\Responses\Auth\Contracts\LogoutResponse as LogoutResponseContract;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\URL; 
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -21,6 +22,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // FIX: Force HTTPS in production (Cloud Run) so CSS/JS loads correctly
+        if($this->app->environment('production')) {
+            URL::forceScheme('https');
+        }
     }
 }
