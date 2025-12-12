@@ -304,6 +304,14 @@ class MedicalRecordResource extends Resource
                     Forms\Components\Hidden::make('_decision_source'),
                     Forms\Components\Hidden::make('_override_reason'),
                     Forms\Components\Hidden::make('_triggered_by_rule'),
+                    Forms\Components\Hidden::make('_rule_decision'),
+                    Forms\Components\Hidden::make('_rule_suggested_classification'),
+                    Forms\Components\Hidden::make('_rule_message'),
+
+                    Forms\Components\Placeholder::make('rule_result_panel')
+                        ->label('')
+                        ->content(fn (Get $get): HtmlString => self::renderRuleResultPanel($get))
+                        ->visible(fn (Get $get): bool => !empty($get('_triggered_by_rule'))),
 
                     Forms\Components\Placeholder::make('raw_ai_response')
                         ->label('🔍 Raw AI Response (Debug)')
@@ -493,6 +501,9 @@ class MedicalRecordResource extends Resource
             $message = $result['message'] ?? 'Rule-based recommendation available.';
 
             $set('_triggered_by_rule', $ruleId);
+            $set('_rule_decision', $decision);
+            $set('_rule_suggested_classification', $suggested);
+            $set('_rule_message', $message);
 
             if ($decision === 'AUTO_CLASSIFY' && $suggested !== null) {
                 $set('classification_final', $suggested);
@@ -584,6 +595,34 @@ class MedicalRecordResource extends Resource
                             <p class='text-sm font-medium'>v1.0.0 (Logistic Regression)</p>
                         </div>
                     </div>
+                </div>
+            </div>
+        ");
+    }
+
+    protected static function renderRuleResultPanel(Get $get): HtmlString
+    {
+        $ruleId = $get('_triggered_by_rule');
+        $decision = $get('_rule_decision');
+        $suggested = $get('_rule_suggested_classification');
+        $message = $get('_rule_message');
+
+        if (empty($ruleId)) {
+            return new HtmlString('');
+        }
+
+        $classificationLabel = $suggested === 1 ? 'Has COVID' : 'No COVID';
+
+        return new HtmlString("
+            <div class='p-4 rounded-lg border-2 bg-yellow-50 border-yellow-200 mt-2'>
+                <div class='flex items-center justify-between mb-2'>
+                    <h3 class='text-lg font-bold text-yellow-800'>📋 Rule-Based AI Support Result</h3>
+                    <span class='text-sm font-medium text-yellow-800'>Rule: {$ruleId}</span>
+                </div>
+                <div class='space-y-2 text-yellow-900'>
+                    <p><strong>Decision:</strong> {$decision}</p>
+                    <p><strong>Suggested Classification:</strong> {$classificationLabel}</p>
+                    <p><strong>Message:</strong> {$message}</p>
                 </div>
             </div>
         ");
