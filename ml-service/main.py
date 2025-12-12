@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify
 import joblib
 import numpy as np
 import os
+from rules import evaluate_rules
 
 app = Flask(__name__)
 
@@ -22,6 +23,11 @@ def health():
         'status': 'healthy',
         'model_loaded': model is not None
     }), 200
+
+@app.route('/symptoms', methods=['GET'])
+def list_symptoms():
+    """Return the supported symptoms and their allowed values."""
+    return jsonify(get_symptom_catalog()), 200
 
 @app.route('/predict', methods=['POST'])
 def predict():
