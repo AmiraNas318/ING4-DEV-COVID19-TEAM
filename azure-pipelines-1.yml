@@ -1,26 +1,90 @@
-# PHP
-# Test and package your PHP project.
-# Add steps that run tests, save build artifacts, deploy, and more:
-# https://docs.microsoft.com/azure/devops/pipelines/languages/php
-
 trigger:
-- master
+  - main
 
-pool:
-  vmImage: ubuntu-latest
+resources:
+  - repo: self
 
 variables:
-  phpVersion: 8.1
+  # CHANGE THESE TO MATCH YOUR GOOGLE CLOUD SETTINGS
+  gcpProjectId: 'devops-project-481010' 
+  gcpRegion: 'europe-west1'
+  artifactRepo: 'project3-repo' 
+  registryUrl: '$(gcpRegion)-docker.pkg.dev/$(gcpProjectId)/$(artifactRepo)'
 
-steps:
-- script: |
-    sudo update-alternatives --set php /usr/bin/php$(phpVersion)
-    sudo update-alternatives --set phar /usr/bin/phar$(phpVersion)
-    sudo update-alternatives --set phpdbg /usr/bin/phpdbg$(phpVersion)
-    sudo update-alternatives --set php-cgi /usr/bin/php-cgi$(phpVersion)
-    sudo update-alternatives --set phar.phar /usr/bin/phar.phar$(phpVersion)
-    php -version
-  displayName: 'Use PHP version $(phpVersion)'
+stages:
+  - stage: BuildAndPush
+    displayName: Build and Push Images
+    jobs:
+      - job: Build
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+        # 1. Login to Google Cloud Registry using the Connection you created
+        - task: Docker@2
+          displayName: Login to GCP Artifact Registry
+          inputs:
+            command: login
+            containerRegistry: 'GCP_Artifact_Registry'
 
-- script: composer install --no-interaction --prefer-dist
-  displayName: 'composer install'
+        # 2. Build & Push ML Service
+        - task: Docker@2
+          displayName: Build & Push ML Service
+          inputs:
+            command: buildAndPush
+            repository: '$(registryUrl)/ml-service'
+            dockerfile: 'ml-service/Dockerfile'
+            tags: 'latest'
+
+        # 3. Build & Push Web App
+        - task: Docker@2
+          displayName: Build & Push Web App
+          inputs:
+            command: buildAndPush
+            repository: '$(registryUrl)/web-app'
+            dockerfile: 'web-app/Dockerfile'
+            tags: 'latest'
+
+  - stage: Deploy
+    displayName: Deploy to Cloud Run
+    dependsOn: BuildAndPush
+    jobs:
+      - job: Deploy
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+        # We use a specialized task or simple script to deploy
+        # Note: You need a secure file or similar logic for gcloud auth usually, 
+        # but for simplicity in class, we can often just use the same Docker login or install gcloud.
+        
+        # Authenticate gcloud CLI (simplest method for class)
+        - task: GoogleCloudSdkInstaller@0
+          inputs:
+            version: 'latest'
+
+        # Authenticate using the JSON Key (Store this file in Azure "Secure Files" library if possible, 
+        # or use a Variable Group variable named GCP_KEY_JSON)
+        - script: |
+            echo $GCP_KEY_JSON > gcp-key.json
+            gcloud auth activate-service-account --key-file=gcp-key.json
+            gcloud config set project $(gcpProjectId)
+          env:
+            GCP_KEY_JSON: $(GCP_KEY_JSON_VARIABLE) # You must add this variable in Azure Pipelines "Variables" button
+
+        # Deploy ML Service
+        - script: |
+            gcloud run deploy ml-service \
+              --image $(registryUrl)/ml-service:latest \
+              --region $(gcpRegion) \
+              --platform managed \
+              --allow-unauthenticated
+          displayName: 'Deploy ML Service'
+
+        # Deploy Web App (Get ML Service URL first if needed, or hardcode it later)
+        - script: |
+            gcloud run deploy web-app \
+              --image $(registryUrl)/web-app:latest \
+              --region $(gcpRegion) \
+              --platform managed \
+              --allow-unauthenticated \
+              --set-env-vars ML_SERVICE_URL=https://ml-service-dummy-url.a.run.app 
+          displayName: 'Deploy Web App'
