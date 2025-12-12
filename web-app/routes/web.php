@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\DB;
 
 /*
 |--------------------------------------------------------------------------
@@ -55,4 +56,42 @@ Route::get('/setup-project', function () {
     Artisan::call('migrate:fresh --force');
     
     return "Database created and Migrations run successfully!";
+});
+
+
+
+Route::get('/debug-system', function () {
+    $results = [];
+
+    // 1. Check if SQLite Driver is installed
+    $results['Driver (pdo_sqlite)'] = extension_loaded('pdo_sqlite') ? 'INSTALLED ✅' : 'MISSING ❌';
+
+    // 2. Check Database Config
+    $dbPath = config('database.connections.sqlite.database');
+    $results['Configured DB Path'] = $dbPath;
+
+    // 3. Check if /tmp is writable
+    $results['Is /tmp writable?'] = is_writable('/tmp') ? 'YES ✅' : 'NO ❌';
+
+    // 4. Try to create the file
+    try {
+        if (!File::exists($dbPath)) {
+            File::put($dbPath, '');
+            $results['Database File Creation'] = 'SUCCESS (Created new file) ✅';
+        } else {
+            $results['Database File Creation'] = 'EXISTS (File already there) ✅';
+        }
+    } catch (\Exception $e) {
+        $results['Database File Creation'] = 'FAILED: ' . $e->getMessage() . ' ❌';
+    }
+
+    // 5. Test Connection
+    try {
+        DB::connection()->getPdo();
+        $results['Database Connection'] = 'SUCCESS (Connected!) ✅';
+    } catch (\Exception $e) {
+        $results['Database Connection'] = 'FAILED: ' . $e->getMessage() . ' ❌';
+    }
+
+    return $results;
 });
