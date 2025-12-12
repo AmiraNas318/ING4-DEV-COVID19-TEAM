@@ -5,10 +5,13 @@ resources:
   - repo: self
 
 variables:
+  # 1. FIXED VARIABLES (Removed the hostname to prevent double-naming)
   gcpProjectId: 'devops-project-481010' 
   gcpRegion: 'europe-west1'
   artifactRepo: 'project3-repo' 
-  registryUrl: '$(gcpRegion)-docker.pkg.dev/$(gcpProjectId)/$(artifactRepo)'
+  # OLD (BAD): $(gcpRegion)-docker.pkg.dev/$(gcpProjectId)/$(artifactRepo)
+  # NEW (GOOD): Just the path
+  repoPath: '$(gcpProjectId)/$(artifactRepo)'
 
 stages:
   - stage: BuildAndPush
@@ -18,33 +21,29 @@ stages:
         pool:
           vmImage: 'ubuntu-latest'
         steps:
-        # 1. Login to Google Cloud
+        # 1. Login
         - task: Docker@2
           displayName: Login to GCP Artifact Registry
           inputs:
             command: login
             containerRegistry: 'GCP_Artifact_Registry'
 
-        # 2. Build ML Service (Verbose debugging added)
-        - script: |
-            echo "Checking content of ml-service folder:"
-            ls -la ml-service/
-          displayName: 'Debug: Check ml-service files'
-
+        # 2. Build & Push ML Service
         - task: Docker@2
           displayName: Build & Push ML Service
           inputs:
             command: buildAndPush
-            repository: '$(registryUrl)/ml-service'
+            # Azure will automatically add "europe-west1-docker.pkg.dev/" before this!
+            repository: '$(repoPath)/ml-service' 
             dockerfile: 'ml-service/Dockerfile'
             tags: 'latest'
 
-        # 3. Build Web App
+        # 3. Build & Push Web App
         - task: Docker@2
           displayName: Build & Push Web App
           inputs:
             command: buildAndPush
-            repository: '$(registryUrl)/web-app'
+            repository: '$(repoPath)/web-app'
             dockerfile: 'web-app/Dockerfile'
             tags: 'latest'
 
@@ -56,9 +55,7 @@ stages:
         pool:
           vmImage: 'ubuntu-latest'
         steps:
-        # REMOVED THE BROKEN INSTALLER TASK HERE
-
-        # 1. Authenticate using the JSON Key
+        # 1. Authenticate
         - script: |
             echo $GCP_KEY_JSON > gcp-key.json
             gcloud auth activate-service-account --key-file=gcp-key.json
@@ -68,9 +65,10 @@ stages:
           displayName: 'Authenticate with Google Cloud'
 
         # 2. Deploy ML Service
+        # Here we DO need the full URL, so we construct it manually
         - script: |
             gcloud run deploy ml-service \
-              --image $(registryUrl)/ml-service:latest \
+              --image $(gcpRegion)-docker.pkg.dev/$(repoPath)/ml-service:latest \
               --region $(gcpRegion) \
               --platform managed \
               --allow-unauthenticated
@@ -79,7 +77,7 @@ stages:
         # 3. Deploy Web App 
         - script: |
             gcloud run deploy web-app \
-              --image $(registryUrl)/web-app:latest \
+              --image $(gcpRegion)-docker.pkg.dev/$(repoPath)/web-app:latest \
               --region $(gcpRegion) \
               --platform managed \
               --allow-unauthenticated \
