@@ -1,10 +1,10 @@
-# Use the official PHP image
-FROM php:8.2-apache
+# UPDATED: Changed from 8.2 to 8.3 to match your composer.lock requirements
+FROM php:8.3-apache
 
 # 1. Prevent warnings
 ENV DEBIAN_FRONTEND=noninteractive
 
-# 2. Install system dependencies (ADDED libzip-dev and libicu-dev here)
+# 2. Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpng-dev \
     libonig-dev \
@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# 3. Install PHP Extensions (ADDED zip and intl here)
+# 3. Install PHP Extensions
 RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath gd zip intl
 
 # 4. Enable Apache Rewrite Module
@@ -36,7 +36,7 @@ RUN composer install --no-interaction --optimize-autoloader --no-dev
 # 8. Set permissions for Laravel
 RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
-# 9. Configure Apache Document Root (Fixed ENV syntax warning)
+# 9. Configure Apache Document Root
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
 RUN sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf
