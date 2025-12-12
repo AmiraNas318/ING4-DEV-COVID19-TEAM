@@ -48,7 +48,7 @@ class MedicalRecordSeeder extends Seeder
                 'obesity' => $recordData['obesity'] ?? 2,
                 'renal_chronic' => $recordData['renal_chronic'] ?? 2,
                 'tobacco' => $recordData['tobacco'] ?? 2,
-                'classification_final' => $recordData['classification_final'] ?? 7,
+                'clasiffcation_final' => $recordData['clasiffcation_final'] ?? 7,
                 'icu' => $recordData['icu'] ?? 97,
                 'clinical_notes' => $recordData['clinical_notes'] ?? null,
             ]);
