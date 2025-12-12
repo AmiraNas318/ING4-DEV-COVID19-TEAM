@@ -24,7 +24,7 @@ class MedicalStaffOverview extends StatsOverviewWidget
 
         $covidPositiveCases = DB::table('medical_records')
             ->whereIn('patient_id', $assignedPatientIds)
-            ->where('classification_final', CovidClassificationService::HAS_COVID)
+            ->where('clasiffcation_final', CovidClassificationService::HAS_COVID)
             ->distinct('patient_id')
             ->count('patient_id');
 

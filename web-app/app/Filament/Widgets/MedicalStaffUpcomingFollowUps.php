@@ -21,7 +21,7 @@ class MedicalStaffUpcomingFollowUps extends TableWidget
             ->columns([
                 Tables\Columns\TextColumn::make('patient.name')->label('Patient')->searchable(),
                 Tables\Columns\TextColumn::make('visit_date')->label('Visit Date')->date('M j, Y'),
-                Tables\Columns\TextColumn::make('classification_final')
+                Tables\Columns\TextColumn::make('clasiffcation_final')
                     ->label('Status')
                     ->formatStateUsing(fn (int $state): string => 
                         CovidClassificationService::getClassificationIcon($state) . ' ' . 
@@ -54,7 +54,7 @@ class MedicalStaffUpcomingFollowUps extends TableWidget
                 fn (Builder $query) => $query->whereIn('patient_id', $assignedPatientIds),
                 fn (Builder $query) => $query->whereRaw('1 = 0')
             )
-            ->where('classification_final', CovidClassificationService::HAS_COVID)
+            ->where('clasiffcation_final', CovidClassificationService::HAS_COVID)
             ->orderBy('visit_date', 'desc')
             ->limit(6);
     }

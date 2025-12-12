@@ -36,7 +36,7 @@ class MedicalRecordResource extends Resource
                 Tables\Columns\TextColumn::make('medicalStaff.name')
                     ->label('Doctor')
                     ->searchable(),
-                Tables\Columns\TextColumn::make('classification_final')
+                Tables\Columns\TextColumn::make('clasiffcation_final')
                     ->label('COVID Status')
                     ->formatStateUsing(fn (int $state): string => 
                         CovidClassificationService::getClassificationIcon($state) . ' ' . 
@@ -70,7 +70,7 @@ class MedicalRecordResource extends Resource
                             'record' => $record,
                             'patient' => $record->patient,
                             'doctor' => $record->medicalStaff,
-                            'classification' => CovidClassificationService::getClassificationLabel($record->classification_final),
+                            'classification' => CovidClassificationService::getClassificationLabel($record->clasiffcation_final),
                         ];
 
                         return response()->streamDownload(function () use ($data) {

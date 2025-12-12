@@ -113,4 +113,14 @@ class MedicalRecord extends Model
     {
         return $this->hasMany(DiagnosticResult::class);
     }
+
+    public function getClassificationFinalAttribute(): ?int
+    {
+        return $this->attributes['clasiffcation_final'] ?? null;
+    }
+
+    public function setClassificationFinalAttribute($value): void
+    {
+        $this->attributes['clasiffcation_final'] = $value;
+    }
 }

@@ -269,7 +269,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Patient présentant une infection respiratoire modérée. Crépitants discrets aux bases pulmonaires. Traitement: Paracétamol, hydratation, isolement à domicile."
     },
@@ -296,7 +296,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Symptômes légers: perte d'odorat et de goût, céphalées. État général conservé. Repos, vitamines, surveillance."
     },
@@ -323,7 +323,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Détresse respiratoire modérée avec pneumonie confirmée. Patient hospitalisé. Oxygénothérapie, corticothérapie. Transféré en service COVID."
     },
@@ -350,7 +350,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Suivi après test négatif. Amélioration clinique nette. Poursuite du repos. Test de contrôle négatif."
     },
@@ -377,7 +377,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 1,
       "clinical_notes": "Cas critique: détresse respiratoire sévère, cyanose. Patient diabétique. Transfert immédiat en réanimation pour ventilation mécanique."
     },
@@ -404,7 +404,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Symptômes légers: mal de gorge, nez qui coule. Examen clinique rassurant. Traitement symptomatique, isolement à domicile. Étudiante en résidence universitaire."
     },
@@ -431,7 +431,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 1,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Patient âgé avec comorbidités cardiaques. Douleur thoracique, dyspnée, fièvre élevée. Patient agité, tirage intercostal. Admission, oxygène, protocole COVID complet. Consultation cardiologie demandée."
     },
@@ -458,7 +458,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Suivi post-hospitalisation. Cliniquement stable, pas de détresse respiratoire. Sortie à domicile avec instructions de repos et suivi avec médecin généraliste. Patient bien récupéré après deux semaines d'hospitalisation."
     },
@@ -485,7 +485,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Jeune patient avec fièvre et mal de gorge. Pharynx érythémateux. Pas d'antécédents. Paracétamol, repos."
     },
@@ -512,7 +512,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Céphalées et fatigue. Bon état général. Étudiante, contact d'un cas confirmé. Surveillance, hydratation."
     },
@@ -539,7 +539,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Oppression thoracique et fatigue. Patient avec HTA connue. Auscultation cardiaque sans particularité. Testé positif après contact familial. Surveillance rapprochée, ajustement du traitement cardiologique si besoin."
     },
@@ -566,7 +566,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Fièvre, toux sèche, dyspnée. Antécédent d'asthme. Râles crépitants à la base droite. Admission pour oxygénothérapie et surveillance."
     },
@@ -593,7 +593,7 @@
       "obesity": 1,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 1,
       "clinical_notes": "Cas critique: dyspnée sévère, fièvre élevée, cyanose. Détresse respiratoire sévère, tirage. Patient agité. Antécédents: diabète type 2, HTA, obésité. Intubation et ventilation mécanique en réanimation."
     },
@@ -620,7 +620,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 2,
+      "clasiffcation_final": 2,
       "icu": 2,
       "clinical_notes": "Perte de goût, céphalées, courbatures. Examen clinique sans particularités. État général conservé. Aucun antécédent notable. Repos, hydratation, surveillance des symptômes à domicile."
     },
@@ -647,7 +647,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Enfant de 15 ans: fièvre, toux, nez qui coule. Gorge rouge, auscultation pulmonaire claire. Bon état général malgré la fièvre. Scolarisé, parents également symptomatiques. Paracétamol, hydratation, repos."
     },
@@ -674,7 +674,7 @@
       "obesity": 2,
       "renal_chronic": 2,
       "tobacco": 2,
-      "classification_final": 1,
+      "clasiffcation_final": 1,
       "icu": 2,
       "clinical_notes": "Toux persistante, fatigue, palpitations. Antécédents de fibrillation auriculaire. Auscultation pulmonaire normale. Rythme cardiaque régulier mais rapide. Avis cardiologique demandé (Dr. Haddad). Repos et surveillance stricte."
     }

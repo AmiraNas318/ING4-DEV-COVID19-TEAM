@@ -22,7 +22,7 @@ class CreateMedicalRecord extends CreateRecord
                 'decision_source' => $this->data['_decision_source'] ?? 'ML_ACCEPTED',
                 'ml_prediction' => $this->data['_ai_prediction'],
                 'ml_confidence' => $this->data['_ai_confidence'],
-                'final_decision' => $this->record->classification_final,
+                'final_decision' => $this->record->clasiffcation_final,
                 'model_version' => 'v1.0.0',
                 'doctor_comment' => $this->data['_override_reason'] ?? null,
                 'ml_request' => json_decode($this->data['_ai_request'] ?? '{}', true),

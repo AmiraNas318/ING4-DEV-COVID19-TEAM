@@ -14,7 +14,7 @@ class AdminOverview extends StatsOverviewWidget
         $totalPatients = DB::table('patients')->count();
         $totalMedicalStaff = DB::table('medical_staff')->count();
         $covidPositiveCases = DB::table('medical_records')
-            ->where('classification_final', CovidClassificationService::HAS_COVID)
+            ->where('clasiffcation_final', CovidClassificationService::HAS_COVID)
             ->count();
         $hospitalizedCases = DB::table('medical_records')
             ->where('patient_type', 2)

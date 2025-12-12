@@ -38,10 +38,10 @@ class MedicalStaffCaseStatusChart extends ChartWidget
         }
 
         $statusCounts = DB::table('medical_records')
-            ->select('classification_final', DB::raw('COUNT(*) as total'))
+            ->select('clasiffcation_final', DB::raw('COUNT(*) as total'))
             ->whereIn('patient_id', $assignedPatientIds)
-            ->groupBy('classification_final')
-            ->pluck('total', 'classification_final');
+            ->groupBy('clasiffcation_final')
+            ->pluck('total', 'clasiffcation_final');
 
         $hasCovid = $statusCounts->get(CovidClassificationService::HAS_COVID, 0);
         $noCovid = $statusCounts->get(CovidClassificationService::NO_COVID, 0);
