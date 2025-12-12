@@ -1,4 +1,4 @@
-# UPDATED: Changed from 8.2 to 8.3 to match your composer.lock requirements
+# Use the official PHP image (Matches your Composer requirements)
 FROM php:8.3-apache
 
 # 1. Prevent warnings
@@ -41,6 +41,9 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
 RUN sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf
 
-# 10. Configure Port 8080
+# 10. CRITICAL FIX: Allow .htaccess to work (Fixes 404 on /login)
+RUN sed -i 's/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf
+
+# 11. Configure Port 8080
 RUN sed -s -i 's/80/8080/' /etc/apache2/ports.conf /etc/apache2/sites-available/*.conf
 EXPOSE 8080
