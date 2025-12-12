@@ -3,6 +3,7 @@ import joblib
 import numpy as np
 import os
 from rules import evaluate_rules
+from symptoms import get_symptom_catalog
 
 app = Flask(__name__)
 
