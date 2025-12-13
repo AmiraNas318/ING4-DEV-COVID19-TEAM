@@ -317,7 +317,9 @@ class MedicalRecordResource extends Resource
                         ->label('Final COVID-19 Classification')
                         ->options(CovidClassificationService::getClassificationOptions())
                         ->required()
-                        ->disabled(fn (Get $get): bool => !empty($get('_ai_accepted'))),
+                        ->disabled(fn (Get $get): bool =>
+                            !empty($get('_ai_accepted')) || !empty($get('_rule_accepted'))
+                        ),
 
                     Forms\Components\Hidden::make('_ai_prediction'),
                     Forms\Components\Hidden::make('_ai_confidence'),
@@ -330,11 +332,65 @@ class MedicalRecordResource extends Resource
                     Forms\Components\Hidden::make('_rule_decision'),
                     Forms\Components\Hidden::make('_rule_suggested_classification'),
                     Forms\Components\Hidden::make('_rule_message'),
+                    Forms\Components\Hidden::make('_rule_accepted'),
 
                     Forms\Components\Placeholder::make('rule_result_panel')
                         ->label('')
                         ->content(fn (Get $get): HtmlString => self::renderRuleResultPanel($get))
                         ->visible(fn (Get $get): bool => !empty($get('_triggered_by_rule'))),
+
+                    Forms\Components\Grid::make(2)
+                        ->schema([
+                            Forms\Components\Actions::make([
+                                Forms\Components\Actions\Action::make('accept_rule')
+                                    ->label('✅ Keep Rule Decision')
+                                    ->color('success')
+                                    ->visible(fn (Get $get): bool =>
+                                        !empty($get('_triggered_by_rule')) &&
+                                        $get('_rule_decision') === 'AUTO_CLASSIFY' &&
+                                        !empty($get('_rule_suggested_classification'))
+                                    )
+                                    ->action(function (Get $get, Set $set) {
+                                        $suggested = $get('_rule_suggested_classification');
+
+                                        if ($get('_rule_decision') === 'AUTO_CLASSIFY' && $suggested !== null) {
+                                            $set('clasiffcation_final', $suggested);
+                                        }
+
+                                        $set('_rule_accepted', true);
+                                        $set('_decision_source', $get('_decision_source') ?: 'RULE_ACCEPTED');
+
+                                        Notification::make()
+                                            ->success()
+                                            ->title('Rule Decision Kept')
+                                            ->body('The rule-based classification has been kept as final.')
+                                            ->send();
+                                    }),
+                                Forms\Components\Actions\Action::make('override_rule')
+                                    ->label('✋ Override Rule Decision')
+                                    ->color('danger')
+                                    ->visible(fn (Get $get): bool =>
+                                        !empty($get('_triggered_by_rule')) &&
+                                        $get('_rule_decision') === 'AUTO_CLASSIFY'
+                                    )
+                                    ->action(function (Get $get, Set $set) {
+                                        $set('_rule_accepted', null);
+                                        if (in_array($get('_decision_source'), ['RULE_ENGINE_AUTO', 'RULE_ACCEPTED'], true)) {
+                                            $set('_decision_source', 'HUMAN_OVERRIDE');
+                                        }
+
+                                        Notification::make()
+                                            ->warning()
+                                            ->title('Manual Override Enabled for Rule Decision')
+                                            ->body('Select the final COVID status from the dropdown.')
+                                            ->send();
+                                    }),
+                            ])->fullWidth(),
+                        ])
+                        ->visible(fn (Get $get): bool =>
+                            !empty($get('_triggered_by_rule')) &&
+                            $get('_rule_decision') === 'AUTO_CLASSIFY'
+                        ),
 
                     Forms\Components\Placeholder::make('raw_ai_response')
                         ->label('🔍 Raw AI Response (Debug)')
@@ -380,12 +436,18 @@ class MedicalRecordResource extends Resource
                     ->sortable(),
                 Tables\Columns\TextColumn::make('clasiffcation_final')
                     ->label('COVID Status')
-                    ->formatStateUsing(fn (int $state): string => 
-                        CovidClassificationService::getClassificationIcon($state) . ' ' . 
-                        CovidClassificationService::getClassificationLabel($state)
+                    ->formatStateUsing(fn (?int $state): string =>
+                        $state !== null
+                            ? CovidClassificationService::getClassificationIcon($state) . ' ' .
+                              CovidClassificationService::getClassificationLabel($state)
+                            : 'Not classified'
                     )
                     ->badge()
-                    ->color(fn (int $state): string => CovidClassificationService::getClassificationColor($state)),
+                    ->color(fn (?int $state): string =>
+                        $state !== null
+                            ? CovidClassificationService::getClassificationColor($state)
+                            : 'gray'
+                    ),
                 Tables\Columns\TextColumn::make('patient_type')
                     ->label('Status')
                     ->formatStateUsing(fn (int $state): string => $state === 1 ? 'Home' : 'Hospitalized')
