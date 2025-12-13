@@ -36,6 +36,7 @@ stages:
             # Azure will automatically add "europe-west1-docker.pkg.dev/" before this!
             repository: '$(repoPath)/ml-service' 
             dockerfile: 'ml-service/Dockerfile'
+            buildContext: 'ml-service'
             tags: 'latest'
 
         # 3. Build & Push Web App
@@ -45,6 +46,7 @@ stages:
             command: buildAndPush
             repository: '$(repoPath)/web-app'
             dockerfile: 'web-app/Dockerfile'
+            buildContext: 'web-app'
             tags: 'latest'
 
   - stage: Deploy

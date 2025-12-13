@@ -26,7 +26,7 @@ MODEL_PATH = os.path.join(os.path.dirname(__file__), 'models', 'logistic_regress
 IMAGE_MODEL_PATH = os.path.join(
     os.path.dirname(__file__),
     'models',
-    'resnet18_covid_images.pt',  # changed from resnet18_image_classifier.pt
+    'resnet18_covid_images.pt',  # preferred filename
 )
 
 model = None
@@ -42,8 +42,30 @@ except Exception as e:
 # Load image model (ResNet18)
 if torch is not None and T is not None and Image is not None:
     try:
-        image_model = torch.load(IMAGE_MODEL_PATH, map_location='cpu')
-        image_model.eval()
+        # Allow an env var override for the image model filename and
+        # try a couple of common filenames for backwards compatibility.
+        env_name = os.environ.get('IMAGE_MODEL_FILENAME')
+        candidate_names = []
+        if env_name:
+            candidate_names.append(env_name)
+        # preferred name first, then legacy name
+        candidate_names.extend(['resnet18_covid_images.pt', 'resnet18_image_classifier.pt'])
+
+        tried_paths = []
+        loaded = False
+        for name in dict.fromkeys(candidate_names):
+            path = os.path.join(os.path.dirname(__file__), 'models', name)
+            tried_paths.append(path)
+            if os.path.isfile(path):
+                image_model = torch.load(path, map_location='cpu')
+                image_model.eval()
+                loaded = True
+                image_model_path_used = path
+                break
+
+        if not loaded:
+            raise FileNotFoundError(f"None of image model files found: {tried_paths}")
+
         image_transform = T.Compose([
             T.Resize(256),
             T.CenterCrop(224),
@@ -53,7 +75,7 @@ if torch is not None and T is not None and Image is not None:
                 std=[0.229, 0.224, 0.225],
             ),
         ])
-        print(f"Image model loaded successfully from {IMAGE_MODEL_PATH}")
+        print(f"Image model loaded successfully from {image_model_path_used}")
     except Exception as e:
         print(f"Error loading image model: {e}")
 
