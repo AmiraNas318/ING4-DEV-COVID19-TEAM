@@ -43,16 +43,49 @@ except Exception as e:
 # Load image model (ResNet18)
 if torch is not None and T is not None and Image is not None:
     try:
-        image_model = torch.load(IMAGE_MODEL_PATH, map_location='cpu')
-        image_model.eval()
+        # Allow an env var override for the image model filename and try common names.
+        env_name = os.environ.get('IMAGE_MODEL_FILENAME')
+        candidate_names = []
+        if env_name:
+            candidate_names.append(env_name)
+        candidate_names.extend(['resnet18_covid_images.pt', 'resnet18_image_classifier.pt'])
+
+        tried_paths = []
+        loaded = False
+        for name in dict.fromkeys(candidate_names):
+            path = os.path.join(os.path.dirname(__file__), 'models', name)
+            tried_paths.append(path)
+            if os.path.isfile(path):
+                obj = torch.load(path, map_location='cpu')
+
+                # Handle checkpoint dict saved by training script
+                if isinstance(obj, dict) and 'model_state_dict' in obj:
+                    from torchvision import models as _models
+                    classes = obj.get('classes', [])
+                    num_classes = len(classes) if classes else obj.get('num_classes', 2)
+                    m = _models.resnet18(weights=None)
+                    in_features = m.fc.in_features
+                    m.fc = torch.nn.Linear(in_features, num_classes)
+                    m.load_state_dict(obj['model_state_dict'])
+                    image_model = m
+                else:
+                    # Assume it's a full serialized model object
+                    image_model = obj
+
+                image_model.eval()
+                loaded = True
+                image_model_path_used = path
+                break
+
+        if not loaded:
+            raise FileNotFoundError(f"None of image model files found: {tried_paths}")
+
         image_transform = T.Compose([
             T.Resize(256),
             T.CenterCrop(224),
             T.ToTensor(),
-            T.Normalize(
-                mean=[0.485, 0.456, 0.406],
-                std=[0.229, 0.224, 0.225],
-            ),
+            T.Normalize(mean=[0.485, 0.456, 0.406],
+                        std=[0.229, 0.224, 0.225]),
         ])
         print(f"Image model loaded successfully from {IMAGE_MODEL_PATH}")
     except Exception as e:

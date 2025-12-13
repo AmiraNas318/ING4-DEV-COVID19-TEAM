@@ -800,12 +800,21 @@ class MedicalRecordResource extends Resource
 
             if (! $result['success']) {
                 $message = $result['error'] ?? 'Image AI service error.';
-                $set('_image_error', $message);
+                $detail = '';
+                $raw = $result['raw_response'] ?? null;
+                if (is_array($raw)) {
+                    $detail = isset($raw['detail']) ? ("\nDetails: " . $raw['detail']) : $detail;
+                    if (!empty($raw['tried_paths'])) {
+                        $detail .= "\nTried paths: " . implode(', ', $raw['tried_paths']);
+                    }
+                }
+
+                $set('_image_error', trim($message . ($detail ? ("\n" . $detail) : '')));
 
                 Notification::make()
                     ->danger()
                     ->title('Image AI Service Error')
-                    ->body($message)
+                    ->body(trim($message . ($detail ? ("\n" . $detail) : '')))
                     ->send();
 
                 return;
