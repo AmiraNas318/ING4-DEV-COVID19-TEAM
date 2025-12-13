@@ -23,6 +23,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class MedicalRecordResource extends Resource
 {
@@ -334,6 +337,11 @@ class MedicalRecordResource extends Resource
                     Forms\Components\Hidden::make('_rule_message'),
                     Forms\Components\Hidden::make('_rule_accepted'),
 
+                    Forms\Components\Hidden::make('_image_prediction'),
+                    Forms\Components\Hidden::make('_image_confidence'),
+                    Forms\Components\Hidden::make('_image_raw_response'),
+                    Forms\Components\Hidden::make('_image_error'),
+
                     Forms\Components\Placeholder::make('rule_result_panel')
                         ->label('')
                         ->content(fn (Get $get): HtmlString => self::renderRuleResultPanel($get))
@@ -406,6 +414,39 @@ class MedicalRecordResource extends Resource
                         ))
                         ->visible(fn (Get $get): bool => !empty($get('_ai_response'))),
                 ])->columns(1),
+
+            Forms\Components\Section::make('Imaging AI Support')
+                ->schema([
+                    Forms\Components\FileUpload::make('imaging_file')
+                        ->label('Upload Medical Image for AI Analysis')
+                        ->image()
+                        ->disk('local')              // store temporarily on local disk
+                        ->directory('ml-cache')      // temp folder
+                        ->preserveFilenames()
+                        ->maxSize(5120)
+                        ->dehydrated(false),
+
+                    Forms\Components\Actions::make([
+                        Forms\Components\Actions\Action::make('analyze_image_ai')
+                            ->label('🩻 Analyze Image with AI')
+                            ->color('primary')
+                            ->requiresConfirmation()
+                            ->modalHeading('Analyze Medical Image with AI')
+                            ->modalDescription('The AI image model (ResNet18) will analyze the uploaded image and suggest a classification.')
+                            ->modalSubmitActionLabel('Run Image Analysis')
+                            ->action(function (Get $get, Set $set, Forms\Components\Actions\Action $action) {
+                                self::handleImageAISupport($get, $set, $action);
+                            }),
+                    ])->fullWidth(),
+
+                    Forms\Components\Placeholder::make('image_ai_result_panel')
+                        ->label('')
+                        ->content(fn (Get $get): HtmlString => self::renderImageAIResultPanel($get))
+                        ->visible(fn (Get $get): bool =>
+                            !empty($get('_image_prediction')) || !empty($get('_image_error'))
+                        ),
+                ])
+                ->columns(1),
 
             Forms\Components\Section::make('Clinical Notes')
                 ->schema([
@@ -717,6 +758,72 @@ class MedicalRecordResource extends Resource
         }
     }
 
+    protected static function handleImageAISupport(Get $get, Set $set, Forms\Components\Actions\Action $action): void
+    {
+        $set('_image_error', null);
+        $set('_image_prediction', null);
+        $set('_image_confidence', null);
+        $set('_image_raw_response', null);
+
+        // TEMP: ignore upload, always classify this public test image
+        $testUrl = 'https://www.chu-media.info/wp-content/uploads/Poumons_radio.jpg';
+
+        try {
+            $baseUrl = rtrim(config('services.ml.base_url', 'http://ml-service:5000'), '/');
+            $url = $baseUrl . '/image/predict-url';
+
+            $response = Http::timeout(30)
+                ->asJson()
+                ->post($url, ['url' => $testUrl]);
+
+            if (! $response->successful()) {
+                $message = 'Image AI service returned HTTP ' . $response->status();
+                $set('_image_error', $message);
+
+                Notification::make()
+                    ->danger()
+                    ->title('Image AI Service Error')
+                    ->body($message)
+                    ->send();
+                return;
+            }
+
+            $data = $response->json() ?? [];
+            $set('_image_raw_response', json_encode($data));
+
+            if (isset($data['error'])) {
+                $set('_image_error', $data['error']);
+
+                Notification::make()
+                    ->danger()
+                    ->title('Image AI Error')
+                    ->body($data['error'])
+                    ->send();
+                return;
+            }
+
+            $prediction = $data['prediction'] ?? null;
+            $confidence = $data['probability'] ?? null;
+
+            $set('_image_prediction', $prediction);
+            $set('_image_confidence', $confidence);
+
+            Notification::make()
+                ->success()
+                ->title('Image AI Analysis Complete (Test URL)')
+                ->body('The test X-ray image has been analyzed. Review the AI prediction below.')
+                ->send();
+        } catch (\Throwable $e) {
+            $set('_image_error', $e->getMessage());
+
+            Notification::make()
+                ->danger()
+                ->title('Image AI Request Failed')
+                ->body($e->getMessage())
+                ->send();
+        }
+    }
+
     protected static function renderAIResultPanel(Get $get): HtmlString
     {
         $prediction = $get('_ai_prediction');
@@ -800,6 +907,43 @@ class MedicalRecordResource extends Resource
                     <p><strong>Decision:</strong> {$decision}</p>
                     <p><strong>Suggested Classification:</strong> {$classificationLabel}</p>
                     <p><strong>Message:</strong> {$message}</p>
+                </div>
+            </div>
+        ");
+    }
+
+    protected static function renderImageAIResultPanel(Get $get): HtmlString
+    {
+        $prediction = $get('_image_prediction');
+        $confidence = $get('_image_confidence');
+        $error = $get('_image_error');
+
+        if ($error && $prediction === null) {
+            return new HtmlString("
+                <div class='p-4 rounded-lg border-2 bg-red-50 border-red-200 mt-2'>
+                    <h3 class='text-lg font-bold text-red-800'>🩻 Image AI Error</h3>
+                    <p class='mt-2 text-red-900'>" . e($error) . "</p>
+                </div>
+            ");
+        }
+
+        if ($prediction === null) {
+            return new HtmlString('');
+        }
+
+        $confidencePercent = $confidence !== null ? round($confidence * 100, 2) : null;
+        $confidenceHtml = $confidencePercent !== null
+            ? "<p class='mt-1 text-sm text-gray-700'>Confidence: <strong>{$confidencePercent}%</strong></p>"
+            : "<p class='mt-1 text-sm text-gray-700'>Confidence: <em>n/a</em></p>";
+
+        return new HtmlString("
+            <div class='p-4 rounded-lg border-2 bg-blue-50 border-blue-200 mt-2'>
+                <div class='flex items-center justify-between mb-2'>
+                    <h3 class='text-lg font-bold text-blue-800'>🩻 Image AI Result (ResNet18)</h3>
+                </div>
+                <div class='space-y-2 text-blue-900'>
+                    <p><strong>Predicted Class:</strong> #{$prediction}</p>
+                    {$confidenceHtml}
                 </div>
             </div>
         ");

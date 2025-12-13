@@ -48,3 +48,12 @@ RUN sed -i 's/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf
 # 11. Configure Port 8080
 RUN sed -s -i 's/80/8080/' /etc/apache2/ports.conf /etc/apache2/sites-available/*.conf
 EXPOSE 8080
+
+# --- NEW LINES START HERE ---
+
+# 12. Copy Entrypoint Script
+COPY docker-entrypoint.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# 13. Set Entrypoint
+CMD ["/usr/local/bin/docker-entrypoint.sh"]

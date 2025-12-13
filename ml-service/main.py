@@ -5,12 +5,29 @@ import os
 from rules import evaluate_rules
 from symptoms import get_symptom_catalog
 from rules import evaluate_rules
+from io import BytesIO
+import urllib.request
+
+# Image-model dependencies (optional)
+try:
+    import torch
+    import torchvision.transforms as T
+    from PIL import Image
+except ImportError as e:
+    torch = None
+    T = None
+    Image = None
+    print(f"Image model dependencies not available: {e}")
 
 app = Flask(__name__)
 
 # Load the model at startup
 MODEL_PATH = os.path.join(os.path.dirname(__file__), 'models', 'logistic_regression.joblib')
+IMAGE_MODEL_PATH = os.path.join(os.path.dirname(__file__), 'models', 'resnet18_image_classifier.pt')
+
 model = None
+image_model = None
+image_transform = None
 
 try:
     model = joblib.load(MODEL_PATH)
@@ -18,12 +35,31 @@ try:
 except Exception as e:
     print(f"Error loading model: {e}")
 
+# Load image model (ResNet18)
+if torch is not None and T is not None and Image is not None:
+    try:
+        image_model = torch.load(IMAGE_MODEL_PATH, map_location='cpu')
+        image_model.eval()
+        image_transform = T.Compose([
+            T.Resize(256),
+            T.CenterCrop(224),
+            T.ToTensor(),
+            T.Normalize(
+                mean=[0.485, 0.456, 0.406],
+                std=[0.229, 0.224, 0.225],
+            ),
+        ])
+        print(f"Image model loaded successfully from {IMAGE_MODEL_PATH}")
+    except Exception as e:
+        print(f"Error loading image model: {e}")
+
 @app.route('/health', methods=['GET'])
 def health():
     """Health check endpoint"""
     return jsonify({
         'status': 'healthy',
-        'model_loaded': model is not None
+        'model_loaded': model is not None,
+        'image_model_loaded': image_model is not None,
     }), 200
 
 @app.route('/symptoms', methods=['GET'])
@@ -61,6 +97,86 @@ def predict():
             }
         }), 200
         
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+def _run_image_model(img):
+    """Shared helper to run the ResNet18 model on a PIL image"""
+    global image_model, image_transform, torch
+
+    if image_model is None or image_transform is None or torch is None:
+        raise RuntimeError("Image model not available")
+
+    tensor = image_transform(img).unsqueeze(0)  # shape: (1, C, H, W)
+    with torch.no_grad():
+        outputs = image_model(tensor)
+        probs = torch.softmax(outputs, dim=1)
+        top_prob, top_idx = probs.max(dim=1)
+
+    prediction = int(top_idx.item())
+    probability = float(top_prob.item())
+
+    return {
+        'prediction': prediction,
+        'probability': probability,
+        'probabilities': probs.squeeze(0).tolist(),
+        'model': 'resnet18',
+    }
+
+@app.route('/image/predict', methods=['POST'])
+def predict_image():
+    """Predict image-based classification using ResNet18"""
+    if image_model is None or image_transform is None or torch is None or Image is None:
+        return jsonify({'error': 'Image model not available'}), 500
+
+    if 'image' not in request.files:
+        return jsonify({'error': 'Missing image file (field name: image)'}), 400
+
+    file = request.files['image']
+    if file.filename == '':
+        return jsonify({'error': 'Empty filename'}), 400
+
+    try:
+        img = Image.open(file.stream).convert('RGB')
+    except Exception as e:
+        return jsonify({'error': f'Invalid image file: {e}'}), 400
+
+    try:
+        result = _run_image_model(img)
+        return jsonify(result), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+@app.route('/image/predict-url', methods=['POST'])
+def predict_image_url():
+    """Predict image-based classification from a remote URL using ResNet18"""
+    if image_model is None or image_transform is None or torch is None or Image is None:
+        return jsonify({'error': 'Image model not available'}), 500
+
+    data = request.get_json(silent=True) or {}
+    url = data.get('url')
+    if not url:
+        return jsonify({'error': 'Missing "url" in JSON body'}), 400
+
+    try:
+        with urllib.request.urlopen(url) as resp:
+            content_type = resp.headers.get('Content-Type', '')
+            if not content_type.startswith('image/'):
+                return jsonify({'error': f'URL does not point to an image (Content-Type: {content_type})'}), 400
+
+            img_bytes = resp.read()
+    except Exception as e:
+        return jsonify({'error': f'Failed to download image: {e}'}), 400
+
+    try:
+        img = Image.open(BytesIO(img_bytes)).convert('RGB')
+    except Exception as e:
+        return jsonify({'error': f'Invalid image data: {e}'}), 400
+
+    try:
+        result = _run_image_model(img)
+        result['source_url'] = url
+        return jsonify(result), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
