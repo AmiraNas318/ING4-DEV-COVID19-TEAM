@@ -10,6 +10,7 @@ use App\Models\Patient;
 use App\Services\CovidClassificationService;
 use App\Services\MLPredictionService;
 use App\Services\RuleEngineService;
+use App\Services\ImagePredictionService;
 use Filament\Facades\Filament;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -417,14 +418,12 @@ class MedicalRecordResource extends Resource
 
             Forms\Components\Section::make('Imaging AI Support')
                 ->schema([
-                    Forms\Components\FileUpload::make('imaging_file')
-                        ->label('Upload Medical Image for AI Analysis')
-                        ->image()
-                        ->disk('local')              // store temporarily on local disk
-                        ->directory('ml-cache')      // temp folder
-                        ->preserveFilenames()
-                        ->maxSize(5120)
-                        ->dehydrated(false),
+                    Forms\Components\TextInput::make('image_url')
+                        ->label('Image URL for AI Analysis')
+                        ->placeholder('https://example.com/path/to/xray.jpg')
+                        ->helperText('Paste a direct link to the medical image (X-ray / scan) to be analyzed by AI.')
+                        ->url()
+                        ->maxLength(2048),
 
                     Forms\Components\Actions::make([
                         Forms\Components\Actions\Action::make('analyze_image_ai')
@@ -432,7 +431,7 @@ class MedicalRecordResource extends Resource
                             ->color('primary')
                             ->requiresConfirmation()
                             ->modalHeading('Analyze Medical Image with AI')
-                            ->modalDescription('The AI image model (ResNet18) will analyze the uploaded image and suggest a classification.')
+                            ->modalDescription('The AI image model (ResNet18) will analyze the image at the provided URL and suggest a classification.')
                             ->modalSubmitActionLabel('Run Image Analysis')
                             ->action(function (Get $get, Set $set, Forms\Components\Actions\Action $action) {
                                 self::handleImageAISupport($get, $set, $action);
@@ -760,24 +759,47 @@ class MedicalRecordResource extends Resource
 
     protected static function handleImageAISupport(Get $get, Set $set, Forms\Components\Actions\Action $action): void
     {
+        // Reset previous image AI state
         $set('_image_error', null);
         $set('_image_prediction', null);
         $set('_image_confidence', null);
         $set('_image_raw_response', null);
 
-        // TEMP: ignore upload, always classify this public test image
-        $testUrl = 'https://www.chu-media.info/wp-content/uploads/Poumons_radio.jpg';
+        $imageUrl = trim((string) $get('image_url'));
+
+        if ($imageUrl === '') {
+            $message = 'Please provide an image URL before requesting AI analysis.';
+            $set('_image_error', $message);
+
+            Notification::make()
+                ->danger()
+                ->title('Image URL Missing')
+                ->body($message)
+                ->send();
+
+            return;
+        }
+
+        if (! filter_var($imageUrl, FILTER_VALIDATE_URL)) {
+            $message = 'The provided image URL is not a valid URL.';
+            $set('_image_error', $message);
+
+            Notification::make()
+                ->danger()
+                ->title('Invalid Image URL')
+                ->body($message)
+                ->send();
+
+            return;
+        }
 
         try {
-            $baseUrl = rtrim(config('services.ml.base_url', 'http://ml-service:5000'), '/');
-            $url = $baseUrl . '/image/predict-url';
+            /** @var ImagePredictionService $service */
+            $service = app(ImagePredictionService::class);
+            $result = $service->analyzeImageUrl($imageUrl);
 
-            $response = Http::timeout(30)
-                ->asJson()
-                ->post($url, ['url' => $testUrl]);
-
-            if (! $response->successful()) {
-                $message = 'Image AI service returned HTTP ' . $response->status();
+            if (! $result['success']) {
+                $message = $result['error'] ?? 'Image AI service error.';
                 $set('_image_error', $message);
 
                 Notification::make()
@@ -785,33 +807,22 @@ class MedicalRecordResource extends Resource
                     ->title('Image AI Service Error')
                     ->body($message)
                     ->send();
+
                 return;
             }
 
-            $data = $response->json() ?? [];
-            $set('_image_raw_response', json_encode($data));
+            $set('_image_raw_response', json_encode($result['raw_response'] ?? []));
 
-            if (isset($data['error'])) {
-                $set('_image_error', $data['error']);
-
-                Notification::make()
-                    ->danger()
-                    ->title('Image AI Error')
-                    ->body($data['error'])
-                    ->send();
-                return;
-            }
-
-            $prediction = $data['prediction'] ?? null;
-            $confidence = $data['probability'] ?? null;
+            $prediction = $result['prediction'] ?? null;
+            $confidence = $result['probability'] ?? null;
 
             $set('_image_prediction', $prediction);
             $set('_image_confidence', $confidence);
 
             Notification::make()
                 ->success()
-                ->title('Image AI Analysis Complete (Test URL)')
-                ->body('The test X-ray image has been analyzed. Review the AI prediction below.')
+                ->title('Image AI Analysis Complete')
+                ->body('The image at the provided URL has been analyzed. Review the AI prediction below.')
                 ->send();
         } catch (\Throwable $e) {
             $set('_image_error', $e->getMessage());

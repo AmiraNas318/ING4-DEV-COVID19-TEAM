@@ -23,7 +23,11 @@ app = Flask(__name__)
 
 # Load the model at startup
 MODEL_PATH = os.path.join(os.path.dirname(__file__), 'models', 'logistic_regression.joblib')
-IMAGE_MODEL_PATH = os.path.join(os.path.dirname(__file__), 'models', 'resnet18_image_classifier.pt')
+IMAGE_MODEL_PATH = os.path.join(
+    os.path.dirname(__file__),
+    'models',
+    'resnet18_covid_images.pt',  # changed from resnet18_image_classifier.pt
+)
 
 model = None
 image_model = None
@@ -107,7 +111,7 @@ def _run_image_model(img):
     if image_model is None or image_transform is None or torch is None:
         raise RuntimeError("Image model not available")
 
-    tensor = image_transform(img).unsqueeze(0)  # shape: (1, C, H, W)
+    tensor = image_transform(img).unsqueeze(0) # shape: (1, C, H, W)
     with torch.no_grad():
         outputs = image_model(tensor)
         probs = torch.softmax(outputs, dim=1)
@@ -154,9 +158,9 @@ def predict_image_url():
         return jsonify({'error': 'Image model not available'}), 500
 
     data = request.get_json(silent=True) or {}
-    url = data.get('url')
+    url = data.get('url') or request.form.get('url') or request.args.get('url')
     if not url:
-        return jsonify({'error': 'Missing "url" in JSON body'}), 400
+        return jsonify({'error': 'Missing "url" parameter (JSON body, form field, or query string)'}), 400
 
     try:
         with urllib.request.urlopen(url) as resp:
