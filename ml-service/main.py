@@ -7,6 +7,7 @@ from symptoms import get_symptom_catalog
 from rules import evaluate_rules
 from io import BytesIO
 import urllib.request
+import pandas as pd
 
 # Image-model dependencies (optional)
 try:
@@ -42,30 +43,8 @@ except Exception as e:
 # Load image model (ResNet18)
 if torch is not None and T is not None and Image is not None:
     try:
-        # Allow an env var override for the image model filename and
-        # try a couple of common filenames for backwards compatibility.
-        env_name = os.environ.get('IMAGE_MODEL_FILENAME')
-        candidate_names = []
-        if env_name:
-            candidate_names.append(env_name)
-        # preferred name first, then legacy name
-        candidate_names.extend(['resnet18_covid_images.pt', 'resnet18_image_classifier.pt'])
-
-        tried_paths = []
-        loaded = False
-        for name in dict.fromkeys(candidate_names):
-            path = os.path.join(os.path.dirname(__file__), 'models', name)
-            tried_paths.append(path)
-            if os.path.isfile(path):
-                image_model = torch.load(path, map_location='cpu')
-                image_model.eval()
-                loaded = True
-                image_model_path_used = path
-                break
-
-        if not loaded:
-            raise FileNotFoundError(f"None of image model files found: {tried_paths}")
-
+        image_model = torch.load(IMAGE_MODEL_PATH, map_location='cpu')
+        image_model.eval()
         image_transform = T.Compose([
             T.Resize(256),
             T.CenterCrop(224),
@@ -75,7 +54,7 @@ if torch is not None and T is not None and Image is not None:
                 std=[0.229, 0.224, 0.225],
             ),
         ])
-        print(f"Image model loaded successfully from {image_model_path_used}")
+        print(f"Image model loaded successfully from {IMAGE_MODEL_PATH}")
     except Exception as e:
         print(f"Error loading image model: {e}")
 
@@ -133,7 +112,7 @@ def _run_image_model(img):
     if image_model is None or image_transform is None or torch is None:
         raise RuntimeError("Image model not available")
 
-    tensor = image_transform(img).unsqueeze(0) # shape: (1, C, H, W)
+    tensor = image_transform(img).unsqueeze(0)  # shape: (1, C, H, W)
     with torch.no_grad():
         outputs = image_model(tensor)
         probs = torch.softmax(outputs, dim=1)
@@ -180,9 +159,9 @@ def predict_image_url():
         return jsonify({'error': 'Image model not available'}), 500
 
     data = request.get_json(silent=True) or {}
-    url = data.get('url') or request.form.get('url') or request.args.get('url')
+    url = data.get('url')
     if not url:
-        return jsonify({'error': 'Missing "url" parameter (JSON body, form field, or query string)'}), 400
+        return jsonify({'error': 'Missing "url" in JSON body'}), 400
 
     try:
         with urllib.request.urlopen(url) as resp:
@@ -219,6 +198,57 @@ def evaluate_rules_endpoint():
         return jsonify(result), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 400
+
+
+
+DATA_STATS_PATH = os.environ.get(
+    "DATA_STATS_PATH",
+    os.path.join(os.path.dirname(__file__), "Covid Data.csv"),
+)
+
+_data_stats_cache = None
+
+
+def compute_data_stats():
+    """Load the dataset with pandas and return a JSON-serializable stats dict."""
+    global _data_stats_cache
+
+    if _data_stats_cache is not None:
+        return _data_stats_cache
+
+    if not os.path.isfile(DATA_STATS_PATH):
+        raise FileNotFoundError(f"Dataset not found at {DATA_STATS_PATH}")
+
+    df = pd.read_csv(DATA_STATS_PATH)
+
+    numeric_summary = df.describe(include=[np.number]).to_dict()
+    categorical_summary = df.select_dtypes(include=["object", "category"]).describe().to_dict() \
+        if not df.select_dtypes(include=["object", "category"]).empty else {}
+
+    _data_stats_cache = {
+        "n_rows": int(df.shape[0]),
+        "n_columns": int(df.shape[1]),
+        "columns": list(df.columns),
+        "numeric_summary": numeric_summary,
+        "categorical_summary": categorical_summary,
+    }
+
+    return _data_stats_cache
+
+@app.route("/data-stats", methods=["GET"])
+def data_stats():
+    """Return basic dataset statistics computed with pandas.
+
+    Response shape (consumed by Laravel):
+    - success: bool
+    - stats:  dict with keys n_rows, n_columns, columns, numeric_summary, categorical_summary
+    - error:  string (only present when success is False)
+    """
+    try:
+        stats = compute_data_stats()
+        return jsonify({"success": True, "stats": stats}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)
