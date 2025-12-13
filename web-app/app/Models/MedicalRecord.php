@@ -77,7 +77,8 @@ class MedicalRecord extends Model
                 $record->pregnant = 97;
             }
 
-            $record->autoClassify();
+            // Do not auto-classify; keep clasiffcation_final nullable by default.
+            // $record->autoClassify();
         });
     }
 
