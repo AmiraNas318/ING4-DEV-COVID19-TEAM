@@ -83,5 +83,5 @@ stages:
               --region $(gcpRegion) \
               --platform managed \
               --allow-unauthenticated \
-              --set-env-vars ML_SERVICE_URL=https://ml-service-dummy-url.a.run.app 
+              --set-env-vars APP_NAME=Laravel,APP_ENV=production,APP_KEY=base64:U2Mb0Q+8wklStVxaspPP0BnAdt7x0bAkefNircXxLRU=,APP_DEBUG=true,APP_URL=https://web-app-775410532918.europe-west1.run.app,LOG_CHANNEL=stderr,LOG_DEPRECATIONS_CHANNEL=null,LOG_LEVEL=debug,DB_CONNECTION=sqlite,DB_DATABASE=/tmp/database.sqlite,DB_FOREIGN_KEYS=true,BROADCAST_DRIVER=log,CACHE_DRIVER=file,FILESYSTEM_DISK=local,QUEUE_CONNECTION=sync,SESSION_DRIVER=cookie,SESSION_LIFETIME=43200,MAIL_MAILER=log,SCOUT_DRIVER=null,ML_SERVICE_URL=https://ml-service-775410532918.europe-west1.run.app
           displayName: 'Deploy Web App'
