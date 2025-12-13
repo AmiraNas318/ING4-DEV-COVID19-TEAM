@@ -33,6 +33,7 @@ stages:
             command: buildAndPush
             repository: '$(registryUrl)/ml-service'
             dockerfile: 'ml-service/Dockerfile'
+            buildContext: 'ml-service'
             tags: 'latest'
 
         # 3. Build & Push Web App
@@ -42,6 +43,7 @@ stages:
             command: buildAndPush
             repository: '$(registryUrl)/web-app'
             dockerfile: 'web-app/Dockerfile'
+            buildContext: 'web-app'
             tags: 'latest'
 
   - stage: Deploy
