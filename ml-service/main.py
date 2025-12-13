@@ -145,7 +145,7 @@ def _run_image_model(img):
     if image_model is None or image_transform is None or torch is None:
         raise RuntimeError("Image model not available")
 
-    tensor = image_transform(img).unsqueeze(0)  # shape: (1, C, H, W)
+    tensor = image_transform(img).unsqueeze(0) # shape: (1, C, H, W)
     with torch.no_grad():
         outputs = image_model(tensor)
         probs = torch.softmax(outputs, dim=1)
@@ -197,7 +197,16 @@ def predict_image_url():
         return jsonify({'error': 'Missing "url" in JSON body'}), 400
 
     try:
-        with urllib.request.urlopen(url) as resp:
+        # Use a browser-like user agent and accept header to avoid 403 blocks
+        req = urllib.request.Request(
+            url,
+            headers={
+                'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+                              '(KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+                'Accept': 'image/*,*/*;q=0.8',
+            },
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
             content_type = resp.headers.get('Content-Type', '')
             if not content_type.startswith('image/'):
                 return jsonify({'error': f'URL does not point to an image (Content-Type: {content_type})'}), 400
