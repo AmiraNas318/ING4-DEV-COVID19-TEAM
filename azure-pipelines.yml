@@ -73,7 +73,8 @@ stages:
               --image $(gcpRegion)-docker.pkg.dev/$(repoPath)/ml-service:latest \
               --region $(gcpRegion) \
               --platform managed \
-              --allow-unauthenticated
+              --allow-unauthenticated \
+              --set-env-vars IMAGE_MODEL_FILENAME=resnet18_image_classifier.pt
           displayName: 'Deploy ML Service'
 
         # 3. Deploy Web App 
