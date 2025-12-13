@@ -21,6 +21,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 
 class MedicalRecordResource extends Resource
@@ -90,7 +91,10 @@ class MedicalRecordResource extends Resource
                         })
                         ->searchable()
                         ->required()
-                        ->live(),
+                        ->live()
+                        ->afterStateUpdated(function (?int $state, Set $set) {
+                            self::prefillAdministrativeFields($state, $set);
+                        }),
                     Forms\Components\DateTimePicker::make('visit_date')
                         ->required()
                         ->default(now()),
@@ -104,18 +108,41 @@ class MedicalRecordResource extends Resource
                         ->label('Medical Unit Type')
                         ->options([1 => 'Yes', 2 => 'No'])
                         ->default(2)
-                        ->required(),
+                        ->required()
+                        ->dehydrated(true)
+                        ->disabled(fn (Get $get): bool => filled($get('patient_id'))),
                     Forms\Components\Select::make('medical_unit')
                         ->label('Medical Unit')
                         ->options(array_combine(range(1, 13), range(1, 13)))
                         ->default(1)
-                        ->required(),
+                        ->required()
+                        ->dehydrated(true)
+                        ->disabled(fn (Get $get): bool => filled($get('patient_id'))),
+                    Forms\Components\Select::make('sex')
+                        ->label('Sex')
+                        ->options([
+                            1 => 'Female',
+                            2 => 'Male',
+                        ])
+                        ->default(1)
+                        ->required()
+                        ->live()
+                        ->afterStateHydrated(function (?int $state, Set $set) {
+                            self::enforcePregnancyConstraint($state, $set);
+                        })
+                        ->afterStateUpdated(function (?int $state, Set $set) {
+                            self::enforcePregnancyConstraint($state, $set);
+                        })
+                        ->dehydrated(true)
+                        ->disabled(fn (Get $get): bool => filled($get('patient_id'))),
                     Forms\Components\Select::make('patient_type')
                         ->label('Patient Type')
                         ->options([1 => 'Returned Home', 2 => 'Hospitalized'])
                         ->default(1)
                         ->required()
-                        ->live(),
+                        ->live()
+                        ->dehydrated(true)
+                        ->disabled(fn (Get $get): bool => filled($get('patient_id'))),
                     Forms\Components\DatePicker::make('date_died')
                         ->label('Date of Death')
                         ->helperText('Leave empty if patient is alive'),
@@ -155,7 +182,9 @@ class MedicalRecordResource extends Resource
                         ->label('Pregnant')
                         ->options([1 => 'Yes', 2 => 'No', 97 => 'Not Applicable', 98 => 'Ignored'])
                         ->default(97)
-                        ->required(),
+                        ->required()
+                        ->dehydrated(true)
+                        ->disabled(fn (Get $get): bool => (int) ($get('sex') ?? 0) === 2),
                     Forms\Components\Select::make('diabetes')
                         ->label('Diabetes')
                         ->options([1 => 'Yes', 2 => 'No', 98 => 'Unknown'])
@@ -254,7 +283,7 @@ class MedicalRecordResource extends Resource
                                 Forms\Components\Actions\Action::make('accept_ai')
                                     ->label('✅ Accept AI Recommendation')
                                     ->color('success')
-                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')) && empty($get('_ai_accepted')))
+                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')))
                                     ->action(function (Get $get, Set $set) {
                                         $set('clasiffcation_final', $get('_ai_prediction'));
                                         $set('_ai_accepted', true);
@@ -268,27 +297,16 @@ class MedicalRecordResource extends Resource
                                 Forms\Components\Actions\Action::make('override_ai')
                                     ->label('✋ Override AI Decision')
                                     ->color('danger')
-                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')) && empty($get('_ai_accepted')))
-                                    ->form([
-                                        Forms\Components\Select::make('manual_classification')
-                                            ->label('Your Classification')
-                                            ->options(CovidClassificationService::getClassificationOptions())
-                                            ->required(),
-                                        Forms\Components\Textarea::make('override_reason')
-                                            ->label('Reason for Override')
-                                            ->required()
-                                            ->rows(3),
-                                    ])
-                                    ->action(function (array $data, Get $get, Set $set) {
-                                        $set('clasiffcation_final', $data['manual_classification']);
-                                        $set('_ai_accepted', false);
+                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')))
+                                    ->action(function (Get $get, Set $set) {
+                                        $set('_ai_accepted', null);
                                         $set('_decision_source', 'HUMAN_OVERRIDE');
-                                        $set('_override_reason', $data['override_reason']);
-                                        
+                                        $set('_override_reason', null);
+
                                         Notification::make()
                                             ->warning()
-                                            ->title('AI Decision Overridden')
-                                            ->body('Your manual classification has been set.')
+                                            ->title('Manual Override Enabled')
+                                            ->body('Select the final COVID status from the dropdown.')
                                             ->send();
                                     }),
                             ])->fullWidth(),
@@ -321,9 +339,14 @@ class MedicalRecordResource extends Resource
                     Forms\Components\Placeholder::make('raw_ai_response')
                         ->label('🔍 Raw AI Response (Debug)')
                         ->content(fn (Get $get): HtmlString => new HtmlString(
-                            '<details class="mt-2"><summary class="cursor-pointer text-sm text-gray-600 hover:text-gray-900">Click to view raw JSON</summary><pre class="mt-2 p-4 bg-gray-50 rounded text-xs overflow-auto">' .
+                            '<details class="mt-2">
+                                <summary class="cursor-pointer text-sm text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white">Click to view raw JSON</summary>
+                                <pre class="mt-2 p-4 bg-gray-50 text-gray-800 border border-gray-200 rounded text-xs overflow-auto dark:bg-gray-900 dark:text-gray-100 dark:border-gray-700">
+                                    ' .
                             htmlspecialchars(json_encode(json_decode($get('_ai_response') ?? '{}'), JSON_PRETTY_PRINT)) .
-                            '</pre></details>'
+                            '
+                                </pre>
+                            </details>'
                         ))
                         ->visible(fn (Get $get): bool => !empty($get('_ai_response'))),
                 ])->columns(1),
@@ -439,6 +462,93 @@ class MedicalRecordResource extends Resource
     {
         $user = Filament::auth()->user();
         return $user instanceof MedicalStaff ? $user : null;
+    }
+
+    protected static function prefillAdministrativeFields(?int $patientId, Set $set): void
+    {
+        if (! $patientId) {
+            return;
+        }
+
+        $snapshot = self::resolvePatientAdministrativeSnapshot($patientId);
+
+        foreach ($snapshot as $field => $value) {
+            $set($field, $value);
+        }
+
+        self::enforcePregnancyConstraint($snapshot['sex'] ?? null, $set);
+    }
+
+    protected static function resolvePatientAdministrativeSnapshot(int $patientId): array
+    {
+        $patient = Patient::query()
+            ->with(['medicalRecords' => fn ($query) => $query->latest('visit_date')->limit(1)])
+            ->find($patientId);
+
+        if (! $patient) {
+            return [];
+        }
+
+        $snapshot = [];
+
+        $latestRecord = $patient->medicalRecords->first();
+
+        if ($latestRecord) {
+            $snapshot = array_filter(
+                Arr::only($latestRecord->getAttributes(), self::getAdministrativePrefillableFields()),
+                static fn ($value) => $value !== null
+            );
+        }
+
+        $genderCode = match (strtolower((string) $patient->gender)) {
+            'male', 'm', 'masculine' => 2,
+            'female', 'f', 'feminine' => 1,
+            default => null,
+        };
+
+        if ($genderCode !== null) {
+            $snapshot['sex'] = $genderCode;
+        }
+
+        if ($patient->date_of_birth) {
+            $age = (int) $patient->date_of_birth->age;
+            $snapshot['age'] = max(0, min(121, $age));
+        }
+
+        return $snapshot;
+    }
+
+    protected static function getAdministrativePrefillableFields(): array
+    {
+        return [
+            'usmer',
+            'medical_unit',
+            'sex',
+            'patient_type',
+            'intubed',
+            'pneumonia',
+            'age',
+            'pregnant',
+            'diabetes',
+            'copd',
+            'asthma',
+            'inmsupr',
+            'hipertension',
+            'other_disease',
+            'cardiovascular',
+            'obesity',
+            'renal_chronic',
+            'tobacco',
+            'contact_other_covid',
+            'icu',
+        ];
+    }
+
+    protected static function enforcePregnancyConstraint(?int $sex, Set $set): void
+    {
+        if ((int) ($sex ?? 0) === 2) {
+            $set('pregnant', 97);
+        }
     }
 
     protected static function handleDirectAISupport(Get $get, Set $set, Forms\Components\Actions\Action $action): void

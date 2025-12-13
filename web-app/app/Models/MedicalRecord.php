@@ -73,6 +73,10 @@ class MedicalRecord extends Model
         parent::boot();
 
         static::saving(function (MedicalRecord $record) {
+            if ((int) ($record->sex ?? 0) === 2) {
+                $record->pregnant = 97;
+            }
+
             $record->autoClassify();
         });
     }
