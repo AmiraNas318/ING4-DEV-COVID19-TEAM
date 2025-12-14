@@ -5,7 +5,7 @@ resources:
   - repo: self
 
 variables:
-  # 1. FIXED VARIABLES (Removed the hostname to prevent double-naming)
+  # 1. FIXED VARIABLES (Removed the hostname to prevent double-naming) any commit
   gcpProjectId: 'devops-project-481010' 
   gcpRegion: 'europe-west1'
   artifactRepo: 'project3-repo' 
