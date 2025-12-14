@@ -442,8 +442,24 @@ class MedicalRecordResource extends Resource
                         ->label('')
                         ->content(fn (Get $get): HtmlString => self::renderImageAIResultPanel($get))
                         ->visible(fn (Get $get): bool =>
-                            !empty($get('_image_prediction')) || !empty($get('_image_error'))
+                            // show when prediction is set (including 0), or when error/raw exist
+                            ($get('_image_prediction') !== null)
+                            || !empty($get('_image_error'))
+                            || !empty($get('_image_raw_response'))
                         ),
+
+                    // New: Raw JSON viewer for image AI response
+                    Forms\Components\Placeholder::make('raw_image_ai_response')
+                        ->label('🔍 Raw Image AI Response (Debug)')
+                        ->content(fn (Get $get): HtmlString => new HtmlString(
+                            '<details class="mt-2">
+                                <summary class="cursor-pointer text-sm text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white">Click to view raw JSON</summary>
+                                <pre class="mt-2 p-4 bg-gray-50 text-gray-800 border border-gray-200 rounded text-xs overflow-auto dark:bg-gray-900 dark:text-gray-100 dark:border-gray-700">'
+                                . htmlspecialchars(json_encode(json_decode($get('_image_raw_response') ?? '{}'), JSON_PRETTY_PRINT))
+                                . '</pre>
+                            </details>'
+                        ))
+                        ->visible(fn (Get $get): bool => !empty($get('_image_raw_response'))),
                 ])
                 ->columns(1),
 
@@ -800,6 +816,13 @@ class MedicalRecordResource extends Resource
 
             if (! $result['success']) {
                 $message = $result['error'] ?? 'Image AI service error.';
+                // Save raw response (if any) so the JSON box can display it
+                if (isset($result['raw_response'])) {
+                    $set('_image_raw_response', json_encode($result['raw_response']));
+                } else {
+                    $set('_image_raw_response', json_encode(['error' => $message]));
+                }
+
                 $detail = '';
                 $raw = $result['raw_response'] ?? null;
                 if (is_array($raw)) {
@@ -820,6 +843,7 @@ class MedicalRecordResource extends Resource
                 return;
             }
 
+            // Success path: store raw response and normalized fields
             $set('_image_raw_response', json_encode($result['raw_response'] ?? []));
 
             $prediction = $result['prediction'] ?? null;
@@ -835,6 +859,7 @@ class MedicalRecordResource extends Resource
                 ->send();
         } catch (\Throwable $e) {
             $set('_image_error', $e->getMessage());
+            $set('_image_raw_response', json_encode(['exception' => $e->getMessage()]));
 
             Notification::make()
                 ->danger()
@@ -937,6 +962,7 @@ class MedicalRecordResource extends Resource
         $prediction = $get('_image_prediction');
         $confidence = $get('_image_confidence');
         $error = $get('_image_error');
+        $rawJson = $get('_image_raw_response');
 
         if ($error && $prediction === null) {
             return new HtmlString("
@@ -947,14 +973,70 @@ class MedicalRecordResource extends Resource
             ");
         }
 
-        if ($prediction === null) {
+        if ($prediction === null && empty($rawJson)) {
             return new HtmlString('');
         }
 
-        $confidencePercent = $confidence !== null ? round($confidence * 100, 2) : null;
+        // Parse raw response to enrich the panel (optional fields)
+    $raw = [];
+        if (!empty($rawJson)) {
+            try {
+                $raw = json_decode($rawJson, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                $raw = [];
+            }
+        }
+
+        // Confidence normalization: accept float, numeric strings, dicts, or derive from probabilities.
+        $confidenceVal = null;
+        if (is_numeric($confidence)) {
+            $confidenceVal = (float) $confidence;
+        } elseif (is_array($confidence)) {
+            // If confidence is a dict like {"class_0": x, "class_1": y}, pick max or by predicted class if available.
+            if (isset($confidence['class_0'], $confidence['class_1'])) {
+                $confidenceVal = max((float) $confidence['class_0'], (float) $confidence['class_1']);
+            } elseif (!empty($confidence)) {
+                $confidenceVal = max(array_map('floatval', $confidence));
+            }
+        } elseif (isset($raw['probability']) && is_numeric($raw['probability'])) {
+            $confidenceVal = (float) $raw['probability'];
+        } elseif (isset($raw['probabilities']) && is_array($raw['probabilities'])) {
+            // PyTorch endpoint returns probabilities array; use the predicted index
+            if (is_int($prediction) && isset($raw['probabilities'][$prediction])) {
+                $confidenceVal = (float) $raw['probabilities'][$prediction];
+            } else {
+                $confidenceVal = max(array_map('floatval', $raw['probabilities']));
+            }
+        }
+
+        $confidencePercent = $confidenceVal !== null ? round($confidenceVal * 100, 2) : null;
         $confidenceHtml = $confidencePercent !== null
             ? "<p class='mt-1 text-sm text-gray-700'>Confidence: <strong>{$confidencePercent}%</strong></p>"
             : "<p class='mt-1 text-sm text-gray-700'>Confidence: <em>n/a</em></p>";
+
+        // Optional class name mapping if raw response includes class_names
+        $predLabel = null;
+        if (isset($raw['class_names']) && is_array($raw['class_names']) && is_int($prediction)) {
+            $predLabel = $raw['class_names'][$prediction] ?? null;
+        } elseif (isset($raw['pred_class']) && is_string($raw['pred_class'])) {
+            $predLabel = $raw['pred_class'];
+        }
+
+        $predDisplay = $predLabel ? e($predLabel) . " (#{$prediction})" : "#{$prediction}";
+
+        // Optional probabilities table
+        $probsHtml = '';
+        if (isset($raw['probabilities']) && is_array($raw['probabilities'])) {
+            $items = [];
+            foreach ($raw['probabilities'] as $idx => $p) {
+                $pct = round((float) $p * 100, 2);
+                $label = isset($raw['class_names'][$idx]) ? $raw['class_names'][$idx] : "Class {$idx}";
+                $items[] = "<li class='text-xs'><span class='font-mono'>" . e($label) . "</span>: <strong>{$pct}%</strong></li>";
+            }
+            if ($items) {
+                $probsHtml = "<ul class='mt-2 space-y-1'>" . implode('', $items) . "</ul>";
+            }
+        }
 
         return new HtmlString("
             <div class='p-4 rounded-lg border-2 bg-blue-50 border-blue-200 mt-2'>
@@ -962,8 +1044,9 @@ class MedicalRecordResource extends Resource
                     <h3 class='text-lg font-bold text-blue-800'>🩻 Image AI Result (ResNet18)</h3>
                 </div>
                 <div class='space-y-2 text-blue-900'>
-                    <p><strong>Predicted Class:</strong> #{$prediction}</p>
+                    <p><strong>Predicted:</strong> {$predDisplay}</p>
                     {$confidenceHtml}
+                    {$probsHtml}
                 </div>
             </div>
         ");
