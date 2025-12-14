@@ -118,4 +118,13 @@ class CovidClassificationService
         $options = self::getClassificationOptions();
         return $options[$classification] ?? 'Unknown';
     }
+
+    /**
+     * Map raw ML model prediction (0/1) to domain classification codes.
+     * 0 => NO_COVID, 1 => HAS_COVID
+     */
+    public static function mapModelPrediction(int $prediction): int
+    {
+        return $prediction === 1 ? self::HAS_COVID : self::NO_COVID;
+    }
 }

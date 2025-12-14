@@ -279,7 +279,7 @@ class MedicalRecordResource extends Resource
                     Forms\Components\Placeholder::make('ai_result_panel')
                         ->label('')
                         ->content(fn (Get $get): HtmlString => self::renderAIResultPanel($get))
-                        ->visible(fn (Get $get): bool => !empty($get('_ai_prediction'))),
+                        ->visible(fn (Get $get): bool => $get('_ai_prediction') !== null),
 
                     Forms\Components\Grid::make(2)
                         ->schema([
@@ -287,9 +287,12 @@ class MedicalRecordResource extends Resource
                                 Forms\Components\Actions\Action::make('accept_ai')
                                     ->label('✅ Accept AI Recommendation')
                                     ->color('success')
-                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')))
+                                    ->visible(fn (Get $get): bool => $get('_ai_prediction') !== null)
                                     ->action(function (Get $get, Set $set) {
-                                        $set('clasiffcation_final', $get('_ai_prediction'));
+                                        $rawPrediction = (int) ($get('_ai_prediction') ?? 0);
+                                        $classification = CovidClassificationService::mapModelPrediction($rawPrediction);
+
+                                        $set('clasiffcation_final', $classification);
                                         $set('_ai_accepted', true);
                                         $set('_decision_source', 'ML_ACCEPTED');
                                         
@@ -301,7 +304,7 @@ class MedicalRecordResource extends Resource
                                 Forms\Components\Actions\Action::make('override_ai')
                                     ->label('✋ Override AI Decision')
                                     ->color('danger')
-                                    ->visible(fn (Get $get): bool => !empty($get('_ai_prediction')))
+                                    ->visible(fn (Get $get): bool => $get('_ai_prediction') !== null)
                                     ->action(function (Get $get, Set $set) {
                                         $set('_ai_accepted', null);
                                         $set('_decision_source', 'HUMAN_OVERRIDE');
@@ -314,8 +317,8 @@ class MedicalRecordResource extends Resource
                                             ->send();
                                     }),
                             ])->fullWidth(),
-                        ])
-                        ->visible(fn (Get $get): bool => !empty($get('_ai_prediction'))),
+                            ])
+                            ->visible(fn (Get $get): bool => $get('_ai_prediction') !== null),
 
                     Forms\Components\Select::make('clasiffcation_final')
                         ->label('Final COVID-19 Classification')
@@ -676,7 +679,7 @@ class MedicalRecordResource extends Resource
         
         $result = $mlService->predict($features);
         
-        if (!$result['success']) {
+        if (! $result['success']) {
             Notification::make()
                 ->danger()
                 ->title('AI Service Error')
@@ -685,9 +688,12 @@ class MedicalRecordResource extends Resource
             return;
         }
 
-        $prediction = $result['prediction'];
+        $prediction = (int) ($result['prediction'] ?? 0);
+        $classification = CovidClassificationService::mapModelPrediction($prediction);
         $confidence = $result['confidence'];
-        
+        $confidencePercent = round($confidence * 100, 2);
+
+        // Store raw model prediction separately from domain classification
         $set('_ai_prediction', $prediction);
         $set('_ai_confidence', $confidence);
         $set('_ai_request', json_encode(['features' => $features]));
@@ -696,21 +702,21 @@ class MedicalRecordResource extends Resource
         // Auto-accept if confidence >= 95%
         $threshold = config('services.ml.auto_accept_threshold', 0.95);
         if ($confidence >= $threshold) {
-            $set('clasiffcation_final', $prediction);
+            $set('clasiffcation_final', $classification);
             $set('_ai_accepted', true);
             $set('_decision_source', 'ML_AUTOMATIC');
             
             Notification::make()
                 ->success()
                 ->title('AI Classification Accepted Automatically')
-                ->body("High confidence ({$confidence}%) - Classification set to: " . 
-                    CovidClassificationService::getClassificationLabel($prediction))
+                ->body("High confidence ({$confidencePercent}%) - Classification set to: " .
+                    CovidClassificationService::getClassificationLabel($classification))
                 ->send();
         } else {
             Notification::make()
                 ->info()
                 ->title('AI Recommendation Ready')
-                ->body("Confidence: {$confidence}% - Please review and accept or override.")
+                ->body("Confidence: {$confidencePercent}% - Please review and accept or override.")
                 ->send();
         }
     }
@@ -875,28 +881,40 @@ class MedicalRecordResource extends Resource
         $confidence = $get('_ai_confidence');
         $accepted = $get('_ai_accepted');
         
-        if (empty($prediction)) {
+        // Only hide when there is no prediction at all; allow class 0.
+        if ($prediction === null) {
             return new HtmlString('');
         }
 
-        $label = CovidClassificationService::getClassificationLabel($prediction);
-        $icon = CovidClassificationService::getClassificationIcon($prediction);
-        $color = CovidClassificationService::getClassificationColor($prediction);
+        // Map raw model prediction (0/1) to domain classification (HAS_COVID/NO_COVID)
+        $classification = CovidClassificationService::mapModelPrediction((int) $prediction);
+
+        $label = CovidClassificationService::getClassificationLabel($classification);
+        $icon = CovidClassificationService::getClassificationIcon($classification);
+        $color = CovidClassificationService::getClassificationColor($classification);
         
         $bgClass = match ($color) {
-            'danger' => 'bg-red-50 border-red-200',
-            'success' => 'bg-green-50 border-green-200',
-            default => 'bg-gray-50 border-gray-200',
+            'danger' => 'bg-red-50 border-red-200 dark:bg-red-900/40 dark:border-red-700',
+            'success' => 'bg-green-50 border-green-200 dark:bg-green-900/40 dark:border-green-700',
+            default => 'bg-gray-50 border-gray-200 dark:bg-gray-900/40 dark:border-gray-700',
         };
 
         $textClass = match ($color) {
-            'danger' => 'text-red-700',
-            'success' => 'text-green-700',
-            default => 'text-gray-700',
+            'danger' => 'text-red-700 dark:text-red-200',
+            'success' => 'text-green-700 dark:text-green-200',
+            default => 'text-gray-700 dark:text-gray-200',
         };
 
-        $confidencePercent = round($confidence * 100, 2);
+        // Confidence is stored as a probability (0-1); convert to percentage if available.
+        $confidencePercent = $confidence !== null ? round($confidence * 100, 2) : null;
         $status = $accepted ? '✅ Accepted' : '⏳ Pending Review';
+
+        $confidenceBarHtml = $confidencePercent !== null
+            ? "<div class='h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden'>
+                    <div class='h-full bg-blue-500 dark:bg-blue-400' style='width: {$confidencePercent}%'></div>
+               </div>
+               <span class='text-sm font-medium {$textClass}'>{$confidencePercent}%</span>"
+            : "<span class='text-sm font-medium {$textClass}'>n/a</span>";
 
         return new HtmlString("
             <div class='p-4 rounded-lg border-2 {$bgClass}'>
@@ -911,17 +929,14 @@ class MedicalRecordResource extends Resource
                     </div>
                     <div class='grid grid-cols-2 gap-4 mt-3'>
                         <div>
-                            <span class='text-sm text-gray-600'>Confidence:</span>
+                            <span class='text-sm text-gray-600 dark:text-gray-300'>Confidence:</span>
                             <div class='mt-1'>
-                                <div class='h-2 bg-gray-200 rounded-full overflow-hidden'>
-                                    <div class='h-full bg-blue-500' style='width: {$confidencePercent}%'></div>
-                                </div>
-                                <span class='text-sm font-medium {$textClass}'>{$confidencePercent}%</span>
+                                {$confidenceBarHtml}
                             </div>
                         </div>
                         <div>
-                            <span class='text-sm text-gray-600'>Model Version:</span>
-                            <p class='text-sm font-medium'>v1.0.0 (Logistic Regression)</p>
+                            <span class='text-sm text-gray-600 dark:text-gray-300'>Model Version:</span>
+                            <p class='text-sm font-medium {$textClass}'>v1.0.0 (Logistic Regression)</p>
                         </div>
                     </div>
                 </div>
