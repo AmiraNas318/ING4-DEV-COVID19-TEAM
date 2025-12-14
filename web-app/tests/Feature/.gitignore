@@ -1,0 +1,2 @@
+# Keep Feature test directory even if empty
+*.log
