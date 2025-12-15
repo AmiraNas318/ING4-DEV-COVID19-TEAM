@@ -955,21 +955,198 @@ class MedicalRecordResource extends Resource
             return new HtmlString('');
         }
 
-        $classificationLabel = $suggested === 1 ? 'Has COVID' : 'No COVID';
+        $classificationLabel = match ($suggested) {
+            1 => 'Has COVID',
+            0 => 'No COVID',
+            default => 'Not specified',
+        };
+
+        $rules = self::getRuleDefinitions();
+
+        // Current rule condition for the summary box
+        $currentRule = $rules[$ruleId] ?? null;
+        $currentCondition = $currentRule['condition'] ?? null;
+        $safeCurrentCondition = $currentCondition !== null ? e($currentCondition) : null;
+
+        $rulesHtml = '';
+        foreach ($rules as $id => $rule) {
+            $isActive = $ruleId === $id;
+            $highlightClasses = $isActive
+                ? 'border-yellow-500 bg-yellow-50 dark:bg-yellow-900/30'
+                : 'border-gray-200 dark:border-gray-700';
+            $badge = $isActive
+                ? "<span class='ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-yellow-500 text-white'>Applied rule</span>"
+                : '';
+
+            $safeId = e($id);
+            $title = e($rule['title']);
+            $condition = e($rule['condition']);
+            $decisionLabel = e($rule['decision_label']);
+            $effect = e($rule['effect']);
+
+            $rulesHtml .= "
+                <div class='border rounded-md p-3 {$highlightClasses}'>
+                    <div class='flex items-center justify-between mb-1'>
+                        <span class='text-xs font-mono text-gray-500 dark:text-gray-400'>ID: {$safeId}</span>
+                        {$badge}
+                    </div>
+                    <p class='text-sm font-semibold text-gray-900 dark:text-gray-100'>{$title}</p>
+                    <ul class='mt-1 ml-4 list-disc text-xs text-gray-700 dark:text-gray-300'>
+                        <li>{$condition}</li>
+                    </ul>
+                    <p class='mt-1 text-xs text-gray-700 dark:text-gray-300'><strong>Decision:</strong> {$decisionLabel}</p>
+                    <p class='mt-1 text-xs text-gray-700 dark:text-gray-300'><strong>Effect:</strong> {$effect}</p>
+                </div>
+            ";
+        }
+
+        $safeRuleId = e($ruleId);
+        $safeDecision = e((string) $decision);
+        $safeMessage = e((string) $message);
+        $safeClassificationLabel = e($classificationLabel);
+
+        // Bullet condition just before Decision in the summary box
+        $conditionSummaryHtml = $safeCurrentCondition
+            ? "<ul class='ml-4 list-disc text-xs text-yellow-800 dark:text-yellow-200'>
+                    <li>{$safeCurrentCondition}</li>
+               </ul>"
+            : '';
 
         return new HtmlString("
-            <div class='p-4 rounded-lg border-2 bg-yellow-50 border-yellow-200 mt-2'>
-                <div class='flex items-center justify-between mb-2'>
-                    <h3 class='text-lg font-bold text-yellow-800'>📋 Rule-Based AI Support Result</h3>
-                    <span class='text-sm font-medium text-yellow-800'>Rule: {$ruleId}</span>
+            <div
+                x-data=\"{ openRules: false }\"
+                x-effect=\"document.body.classList.toggle('overflow-hidden', openRules)\"
+                class='mt-2'
+            >
+                <div class='p-4 rounded-lg border-2 bg-yellow-50 border-yellow-200 dark:bg-yellow-900/30 dark:border-yellow-600'>
+                    <div class='flex items-center justify-between mb-2'>
+                        <h3 class='text-lg font-bold text-yellow-800 dark:text-yellow-100'>📋 Rule-Based AI Support Result</h3>
+                        <div class='flex flex-col items-end space-y-1'>
+                            <span class='text-sm font-medium text-yellow-800 dark:text-yellow-100'>Rule: {$safeRuleId}</span>
+                            <button
+                                type='button'
+                                class='inline-flex items-center px-2.5 py-1 rounded text-xs font-semibold bg-yellow-600 text-white hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500'
+                                @click='openRules = true'
+                            >
+                                View all rules
+                            </button>
+                        </div>
+                    </div>
+                    <div class='space-y-2 text-yellow-900 dark:text-yellow-100'>
+                        {$conditionSummaryHtml}
+                        <p><strong>Decision:</strong> {$safeDecision}</p>
+                        <p><strong>Suggested Classification:</strong> {$safeClassificationLabel}</p>
+                        <p><strong>Message:</strong> {$safeMessage}</p>
+                    </div>
                 </div>
-                <div class='space-y-2 text-yellow-900'>
-                    <p><strong>Decision:</strong> {$decision}</p>
-                    <p><strong>Suggested Classification:</strong> {$classificationLabel}</p>
-                    <p><strong>Message:</strong> {$message}</p>
+
+                <!-- Overlay with full rule catalogue -->
+                <div
+                    x-cloak
+                    x-show='openRules'
+                    class='fixed inset-0 z-50 flex items-center justify-center overflow-y-auto py-8'
+                    aria-modal='true'
+                    role='dialog'
+                >
+                    <div
+                        class='absolute inset-0 bg-black/50'
+                        @click='openRules = false'
+                    ></div>
+                    <div
+                        class='relative bg-white dark:bg-gray-900 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700
+                               w-full max-w-2xl mx-4 max-h-screen overflow-y-auto flex flex-col'
+                    >
+                        <div class='flex items-center justify-between px-6 pt-6 pb-3 border-b border-gray-200 dark:border-gray-800'>
+                            <h3 class='text-lg font-semibold text-gray-900 dark:text-gray-100'>
+                                Rule catalogue for rule-based AI assistant
+                            </h3>
+                            <button
+                                type='button'
+                                class='text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 focus:outline-none'
+                                @click='openRules = false'
+                                aria-label='Close'
+                            >
+                                ✕
+                            </button>
+                        </div>
+                        <div class='px-6 pt-2 pb-4'>
+                            <p class='text-sm text-gray-600 dark:text-gray-300 mb-3'>
+                                Below is the list of all heuristic rules evaluated by the rule-based assistant.
+                                The rule currently applied to this patient is highlighted.
+                            </p>
+                        </div>
+                        <div class='px-6 pb-6 flex-1'>
+                            <div class='space-y-2 max-h-96 overflow-y-auto pr-1'>
+                                {$rulesHtml}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         ");
+    }
+
+    /**
+     * Human-readable catalogue for the rule engine (mirrors ml-service/rules.py).
+     */
+    protected static function getRuleDefinitions(): array
+    {
+        return [
+            'VERY_ELDERLY' => [
+                'title' => 'Very elderly patient',
+                'condition' => 'Age ≥ 80 years.',
+                'decision_label' => 'AUTO_CLASSIFY → Has COVID',
+                'effect' => 'Automatically classifies the patient as Has COVID.',
+            ],
+            'ICU_OR_INTUBATED' => [
+                'title' => 'Critical care markers',
+                'condition' => 'Patient is in ICU or intubated.',
+                'decision_label' => 'AUTO_CLASSIFY → Has COVID',
+                'effect' => 'Automatically classifies the patient as Has COVID.',
+            ],
+            'ELDERLY_WITH_PNEUMONIA' => [
+                'title' => 'Elderly with pneumonia',
+                'condition' => 'Pneumonia present AND age ≥ 65.',
+                'decision_label' => 'REQUEST_AI → likely Has COVID',
+                'effect' => 'Suggests the patient likely Has COVID and asks the doctor to request ML support.',
+            ],
+            'YOUNG_NO_PNEUMONIA' => [
+                'title' => 'Young patient without pneumonia',
+                'condition' => 'Age ≤ 20, no pneumonia, and no ICU/intubation.',
+                'decision_label' => 'AUTO_CLASSIFY → No COVID',
+                'effect' => 'Automatically classifies the patient as No COVID.',
+            ],
+            'STABLE_AT_HOME' => [
+                'title' => 'Stable at home',
+                'condition' => 'Patient type = Home, no pneumonia, and no ICU/intubation.',
+                'decision_label' => 'NO_ACTION (no automatic change)',
+                'effect' => 'Does not change classification automatically; clinician keeps full control.',
+            ],
+            'PNEUMONIA_NO_CRITICAL_CARE' => [
+                'title' => 'Pneumonia without critical care',
+                'condition' => 'Pneumonia present, but not in ICU and not intubated.',
+                'decision_label' => 'REQUEST_AI → likely Has COVID',
+                'effect' => 'Suggests the patient likely Has COVID and requests ML support for confirmation.',
+            ],
+            'MIDDLE_AGE_PNEUMONIA' => [
+                'title' => 'Middle-aged with pneumonia',
+                'condition' => 'Age 40–64 with pneumonia and no clear critical-care markers.',
+                'decision_label' => 'REQUEST_AI → likely Has COVID',
+                'effect' => 'Suggests the patient likely Has COVID and requests ML review.',
+            ],
+            'HOME_UNKNOWN_PNEUMONIA' => [
+                'title' => 'Home care with unknown pneumonia status',
+                'condition' => 'Patient at home, pneumonia status unknown, and no ICU/intubation.',
+                'decision_label' => 'REQUEST_AI → likely No COVID',
+                'effect' => 'Suggests the patient is more likely No COVID and requests ML support.',
+            ],
+            'FALLBACK_REQUEST_AI' => [
+                'title' => 'Fallback: request AI support',
+                'condition' => 'No specific rule matched.',
+                'decision_label' => 'REQUEST_AI (no preferred side)',
+                'effect' => 'Does not favor Has/No COVID and asks for ML support.',
+            ],
+        ];
     }
 
     protected static function renderImageAIResultPanel(Get $get): HtmlString
